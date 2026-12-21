@@ -1,0 +1,26 @@
+/*
+ * Brand theme. To rebrand the whole app, change this file and brand.js.
+ *
+ * Black and red are the Synod's primary colours. The exact red below is a close
+ * match, not an official value: replace it with the one in your brand guide.
+ */
+:root {
+  --brand-red: #c8102e;
+  --brand-red-dark: #9d0b23;
+  --brand-black: #1f1b1c;
+  --tint-red: #f9eae8;
+  --tint-sand: #e9e2d5;
+
+  --surface: #ffffff;
+  --surface-quiet: #f8f5f2;
+  --line: #e2dbd5;
+  --line-strong: #8d8480;
+  --ink: #1f1b1c;
+  --ink-quiet: #655d5a;
+
+  --good: #1d7044;
+  --warn: #8f5300;
+  --bad: #b3261e;
+
+  --font: 'Source Sans 3 Variable', 'Segoe UI', system-ui, sans-serif;
+}

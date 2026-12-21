@@ -1,0 +1,161 @@
+import { Link } from 'react-router-dom';
+import { attention, day, fmt, fmtDate, percent, plural, workload } from './lib.js';
+import { Health, Stage } from './ui.jsx';
+
+function Capacity({ projects, capacity }) {
+  const w = workload(projects);
+  const total = w.committed + w.planned;
+  const scale = Math.max(capacity, total);
+  const parts = [
+    ['build', 'Building current projects', w.build],
+    ['upkeep', 'A year of upkeep', w.upkeep],
+    ['planned', 'Planned, not started', w.planned],
+  ];
+  const free = capacity - total;
+  return (
+    <section aria-labelledby="capacity">
+      <h2 id="capacity" className="sr-only">Workload</h2>
+      <p className="hero"><strong>{fmt(w.committed)}</strong> of {fmt(capacity)} hours committed</p>
+      <p className="lede">
+        That is {percent(w.committed / capacity)} of one full-time year.
+        {w.planned > 0 && ` Starting everything planned would take it to ${percent(total / capacity)}.`}
+      </p>
+      <div className="capacity-bar" aria-hidden="true">
+        {parts.map(([key, , n]) => n > 0 && <span key={key} className={key} style={{ width: `${(n / scale) * 100}%` }} />)}
+      </div>
+      <dl className="legend">
+        {parts.map(([key, label, n]) => (
+          <div key={key}><dt><i className={key} />{label}</dt><dd>{plural(n, 'hour')}</dd></div>
+        ))}
+        <div><dt><i className="free" />{free >= 0 ? 'Still free' : 'Over capacity'}</dt><dd>{plural(Math.abs(free), 'hour')}</dd></div>
+      </dl>
+    </section>
+  );
+}
+
+function Departments({ projects }) {
+  const groups = Map.groupBy(projects.filter((p) => ['current', 'live'].includes(p.stage)), (p) => p.department ?? 'No department');
+  const rows = [...groups].map(([name, list]) => ({ name, count: list.length, ...workload(list) }))
+    .sort((a, b) => b.committed - a.committed || a.name.localeCompare(b.name));
+  const max = Math.max(1, ...rows.map((r) => r.committed));
+  return (
+    <section>
+      <h2>Hours by department</h2>
+      {!rows.length ? <p className="empty">Current and live projects will show here.</p> : (
+        <div className="scroll"><table className="dept">
+          <thead><tr><th>Department</th><th className="num">Projects</th><th className="num">Build</th><th className="num">Upkeep a year</th><th aria-hidden="true" /></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.name}>
+                <th scope="row">{r.name}</th><td className="num">{r.count}</td>
+                <td className="num">{fmt(r.build)}</td><td className="num">{fmt(r.upkeep)}</td>
+                <td className="bar-cell" aria-hidden="true">
+                  <div className="bar">
+                    {r.build > 0 && <span className="build" style={{ width: `${(r.build / max) * 100}%` }} />}
+                    {r.upkeep > 0 && <span className="upkeep" style={{ width: `${(r.upkeep / max) * 100}%` }} />}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table></div>
+      )}
+    </section>
+  );
+}
+
+export function Overview({ projects, milestones, updates, settings, canEdit }) {
+  if (!projects.length) {
+    return (
+      <>
+        <h1>Overview</h1>
+        <p className="lede">There are no projects yet.</p>
+        {canEdit && <p>Add your first one, or bring in your spreadsheet, on the <Link to="/projects">Projects page</Link>.</p>}
+      </>
+    );
+  }
+
+  const flagged = projects.map((p) => ({ p, reasons: attention(p, milestones) })).filter((x) => x.reasons.length)
+    .sort((a, b) => b.reasons.length - a.reasons.length);
+  const byId = new Map(projects.map((p) => [p.id, p]));
+  const running = (p) => ['planned', 'current', 'live'].includes(p.stage);
+  const [from, to] = [day(), day(45)];
+  const upcoming = [
+    ...milestones.filter((m) => byId.has(m.project_id) && running(byId.get(m.project_id)))
+      .map((m) => ({ key: `m${m.id}`, date: m.due_date, what: m.title, p: byId.get(m.project_id) })),
+    ...projects.filter((p) => p.target_date && running(p)).map((p) => ({ key: `p${p.id}`, date: p.target_date, what: 'Target date', p })),
+  ].filter((x) => x.date >= from && x.date <= to).sort((a, b) => a.date.localeCompare(b.date));
+  const saved = projects.filter((p) => p.stage === 'live' || p.stage === 'current').reduce((n, p) => n + (p.hours_saved ?? 0), 0);
+  const count = (stage) => projects.filter((p) => p.stage === stage).length;
+
+  return (
+    <>
+      <div className="page-head">
+        <h1>Overview</h1>
+        <p className="quiet-text">As of {fmtDate(day())}</p>
+        <button className="push" onClick={() => window.print()}>Print or save as PDF</button>
+      </div>
+
+      <Capacity projects={projects} capacity={settings.capacity_hours} />
+
+      <dl className="facts-row">
+        <div><dt>Current</dt><dd>{count('current')}</dd></div>
+        <div><dt>Live</dt><dd>{count('live')}</dd></div>
+        <div><dt>Planned</dt><dd>{count('planned')}</dd></div>
+        <div><dt>Ideas</dt><dd>{count('idea')}</dd></div>
+        <div><dt>Estimated hours saved a year</dt><dd>{saved ? fmt(saved) : 'None entered'}</dd></div>
+      </dl>
+
+      <div className="columns">
+        <section>
+          <h2>Needs attention</h2>
+          {!flagged.length ? <p className="empty">Nothing needs attention.</p> : (
+            <ul className="rows">
+              {flagged.map(({ p, reasons }) => (
+                <li key={p.id}>
+                  <div><Link to={`/projects/${p.id}`}>{p.name}</Link><p>{reasons.join('. ')}</p></div>
+                  <Health value={p.health} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <Departments projects={projects} />
+        <section>
+          <h2>Coming up in the next 45 days</h2>
+          {!upcoming.length ? <p className="empty">No milestones or target dates are due.</p> : (
+            <ul className="rows">
+              {upcoming.map((x) => (
+                <li key={x.key}><div><Link to={`/projects/${x.p.id}`}>{x.p.name}</Link><p>{x.what}</p></div><time dateTime={x.date}>{fmtDate(x.date)}</time></li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section>
+          <h2>Latest updates</h2>
+          {!updates.length ? <p className="empty">Updates posted on projects will show here.</p> : (
+            <ul className="rows">
+              {updates.map((u) => (
+                <li key={u.id}>
+                  <div><Link to={`/projects/${u.project_id}`}>{u.project}</Link><p className="clamp">{u.body}</p>
+                    <p className="quiet-text">{u.author}, {fmtDate(u.created_at)}</p></div>
+                  {u.health && <Health value={u.health} />}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      <section className="print-only">
+        <h2>All projects</h2>
+        <table>
+          <thead><tr><th>Project</th><th>Stage</th><th>Health</th><th>Department</th><th>Owner</th><th>Target</th></tr></thead>
+          <tbody>{projects.map((p) => (
+            <tr key={p.id}><td>{p.name}</td><td><Stage value={p.stage} /></td><td><Health value={p.health} /></td><td>{p.department}</td><td>{p.owner}</td><td>{fmtDate(p.target_date)}</td></tr>
+          ))}</tbody>
+        </table>
+      </section>
+    </>
+  );
+}

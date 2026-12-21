@@ -1,0 +1,349 @@
+import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
+import * as auth from './auth.js';
+import { tx } from './db.js';
+import * as s from './schemas.js';
+
+const fail = (status, message) => Object.assign(new Error(message), { status, expose: true });
+const idOf = (req) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1 || id > 2_147_483_647) throw fail(404, 'Not found.');
+  return id;
+};
+
+const PROJECT_SELECT = `
+  SELECT p.*, d.name AS department, u.created_at AS last_update_at
+  FROM projects p
+  LEFT JOIN departments d ON d.id = p.department_id
+  LEFT JOIN LATERAL (
+    SELECT created_at FROM updates WHERE project_id = p.id AND health IS NOT NULL ORDER BY created_at DESC LIMIT 1
+  ) u ON true`;
+
+const UPDATE_SELECT = `
+  SELECT up.id, up.project_id, up.user_id, up.body, up.health, up.created_at, us.name AS author, p.name AS project
+  FROM updates up JOIN users us ON us.id = up.user_id JOIN projects p ON p.id = up.project_id`;
+
+const log = (db, projectId, userId, action, detail = {}) =>
+  db.query('INSERT INTO activity (project_id, user_id, action, detail) VALUES ($1, $2, $3, $4)', [
+    projectId, userId, action, detail,
+  ]);
+
+export function apiRoutes(pool) {
+  const r = Router();
+  const viewer = auth.requireRole('viewer');
+  const editor = auth.requireRole('editor');
+  const admin = auth.requireRole('admin');
+
+  // Keyed on address and account, so one person's typos do not lock out a whole office.
+  const loginLimit = rateLimit({
+    windowMs: 15 * 60_000,
+    limit: 10,
+    skipSuccessfulRequests: true,
+    validate: { keyGeneratorIpFallback: false },
+    keyGenerator: (req) => `${req.ip}|${String(req.body?.email ?? '').trim().toLowerCase()}`,
+    message: { error: 'Too many attempts. Try again in 15 minutes.' },
+  });
+
+  // ---- Signing in ----
+  r.get('/me', (req, res) => res.json({ user: req.user ?? null }));
+
+  r.post('/login', loginLimit, async (req, res) => {
+    const body = s.login.parse(req.body);
+    const { rows } = await pool.query('SELECT id, password_hash FROM users WHERE email = $1 AND active', [body.email]);
+    if (!(await auth.verifyPassword(body.password, rows[0]?.password_hash))) {
+      throw fail(401, 'That email and password do not match.');
+    }
+    await auth.startSession(pool, res, rows[0].id);
+    res.json({ ok: true });
+  });
+
+  r.post('/logout', async (req, res) => {
+    await auth.endSession(pool, req, res);
+    res.json({ ok: true });
+  });
+
+  const findInvite = async (db, token, lock = '') => {
+    const { rows } = await db.query(
+      `SELECT u.id, u.name, u.email FROM invites i JOIN users u ON u.id = i.user_id
+       WHERE i.token_hash = $1 AND i.expires_at > now() AND u.active ${lock}`,
+      [auth.hashToken(token)],
+    );
+    if (!rows[0]) throw fail(404, 'This link has expired or was already used. Ask an admin for a new one.');
+    return rows[0];
+  };
+
+  r.get('/invites/:token', async (req, res) => {
+    const { name, email } = await findInvite(pool, req.params.token);
+    res.json({ name, email });
+  });
+
+  r.post('/invites/:token', async (req, res) => {
+    const { password } = s.acceptInvite.parse(req.body);
+    const hash = await auth.hashPassword(password);
+    await tx(pool, async (db) => {
+      const user = await findInvite(db, req.params.token, 'FOR UPDATE OF i');
+      await db.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, user.id]);
+      await db.query('DELETE FROM invites WHERE user_id = $1', [user.id]);
+      await db.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
+      await auth.startSession(db, res, user.id);
+    });
+    res.json({ ok: true });
+  });
+
+  r.post('/me/password', viewer, async (req, res) => {
+    const body = s.passwordChange.parse(req.body);
+    const { rows } = await pool.query('SELECT password_hash FROM users WHERE id = $1', [req.user.id]);
+    if (!(await auth.verifyPassword(body.current, rows[0].password_hash))) {
+      throw fail(400, 'Your current password is not right.');
+    }
+    const hash = await auth.hashPassword(body.password);
+    await tx(pool, async (db) => {
+      await db.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, req.user.id]);
+      await db.query('DELETE FROM sessions WHERE user_id = $1', [req.user.id]);
+      await auth.startSession(db, res, req.user.id);
+    });
+    res.json({ ok: true });
+  });
+
+  // ---- Everything the overview and project list need ----
+  r.get('/workspace', viewer, async (_req, res) => {
+    const [projects, departments, settings, milestones, updates] = await Promise.all([
+      pool.query(`${PROJECT_SELECT} ORDER BY lower(p.name)`),
+      pool.query('SELECT id, name FROM departments ORDER BY lower(name)'),
+      pool.query('SELECT capacity_hours FROM settings'),
+      pool.query('SELECT id, project_id, title, due_date FROM milestones WHERE done_at IS NULL AND due_date IS NOT NULL ORDER BY due_date'),
+      pool.query(`${UPDATE_SELECT} ORDER BY up.created_at DESC LIMIT 6`),
+    ]);
+    res.json({
+      projects: projects.rows,
+      departments: departments.rows,
+      settings: settings.rows[0],
+      milestones: milestones.rows,
+      updates: updates.rows,
+    });
+  });
+
+  // ---- Projects ----
+  r.get('/projects/:id', viewer, async (req, res) => {
+    const id = idOf(req);
+    const [project, milestones, updates, activity] = await Promise.all([
+      pool.query(`${PROJECT_SELECT} WHERE p.id = $1`, [id]),
+      pool.query('SELECT * FROM milestones WHERE project_id = $1 ORDER BY due_date NULLS LAST, id', [id]),
+      pool.query(`${UPDATE_SELECT} WHERE up.project_id = $1 ORDER BY up.created_at DESC`, [id]),
+      pool.query(
+        `SELECT a.id, a.action, a.detail, a.created_at, u.name AS author FROM activity a
+         JOIN users u ON u.id = a.user_id WHERE a.project_id = $1 ORDER BY a.created_at DESC, a.id DESC LIMIT 50`,
+        [id],
+      ),
+    ]);
+    if (!project.rows[0]) throw fail(404, 'This project no longer exists.');
+    res.json({ project: project.rows[0], milestones: milestones.rows, updates: updates.rows, activity: activity.rows });
+  });
+
+  // Column names below come from the strict schema, never from raw input.
+  const insertProject = async (db, userId, body, action) => {
+    const cols = Object.keys(body);
+    const { rows } = await db.query(
+      `INSERT INTO projects (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING id`,
+      Object.values(body),
+    );
+    await log(db, rows[0].id, userId, action);
+    return rows[0].id;
+  };
+
+  r.post('/projects', editor, async (req, res) => {
+    const body = s.projectCreate.parse(req.body);
+    const id = await tx(pool, (db) => insertProject(db, req.user.id, body, 'created'));
+    res.status(201).json({ id });
+  });
+
+  r.patch('/projects/:id', editor, async (req, res) => {
+    const id = idOf(req);
+    const body = s.projectPatch.parse(req.body);
+    await tx(pool, async (db) => {
+      const before = (await db.query('SELECT * FROM projects WHERE id = $1 FOR UPDATE', [id])).rows[0];
+      if (!before) throw fail(404, 'This project no longer exists.');
+      const changed = Object.keys(body).filter((k) => body[k] !== before[k]);
+      if (!changed.length) return;
+      await db.query(
+        `UPDATE projects SET ${changed.map((k, i) => `${k} = $${i + 2}`).join(', ')}, updated_at = now() WHERE id = $1`,
+        [id, ...changed.map((k) => body[k])],
+      );
+      const names = new Map((await db.query('SELECT id, name FROM departments')).rows.map((d) => [d.id, d.name]));
+      const show = (k, v) => (k === 'department_id' ? names.get(v) ?? null : v);
+      await log(db, id, req.user.id, 'changed', {
+        changes: changed.map((k) => ({ field: k, from: show(k, before[k]), to: show(k, body[k]) })),
+      });
+    });
+    res.json({ ok: true });
+  });
+
+  r.delete('/projects/:id', admin, async (req, res) => {
+    await pool.query('DELETE FROM projects WHERE id = $1', [idOf(req)]);
+    res.json({ ok: true });
+  });
+
+  r.post('/import', editor, async (req, res) => {
+    const { rows } = s.importBody.parse(req.body);
+    const result = await tx(pool, async (db) => {
+      const names = async (table) =>
+        new Map((await db.query(`SELECT id, lower(name) AS name FROM ${table}`)).rows.map((x) => [x.name, x.id]));
+      const departments = await names('departments');
+      const projects = await names('projects');
+      const out = { added: 0, skipped: [] };
+      for (const { department, ...row } of rows) {
+        if (projects.has(row.name.toLowerCase())) {
+          out.skipped.push(row.name);
+          continue;
+        }
+        let departmentId = departments.get(department.toLowerCase()) ?? null;
+        if (department && !departmentId) {
+          departmentId = (await db.query('INSERT INTO departments (name) VALUES ($1) RETURNING id', [department])).rows[0].id;
+          departments.set(department.toLowerCase(), departmentId);
+        }
+        const id = await insertProject(db, req.user.id, { ...row, department_id: departmentId }, 'imported');
+        projects.set(row.name.toLowerCase(), id);
+        out.added += 1;
+      }
+      return out;
+    });
+    res.json(result);
+  });
+
+  // ---- Milestones ----
+  r.post('/projects/:id/milestones', editor, async (req, res) => {
+    const id = idOf(req);
+    const body = s.milestone.parse(req.body);
+    await tx(pool, async (db) => {
+      await db.query('INSERT INTO milestones (project_id, title, due_date) VALUES ($1, $2, $3)', [id, body.title, body.due_date]);
+      await log(db, id, req.user.id, 'milestone_added', { title: body.title });
+    });
+    res.status(201).json({ ok: true });
+  });
+
+  r.patch('/milestones/:id', editor, async (req, res) => {
+    const id = idOf(req);
+    const body = s.milestonePatch.parse(req.body);
+    await tx(pool, async (db) => {
+      const m = (await db.query('SELECT * FROM milestones WHERE id = $1 FOR UPDATE', [id])).rows[0];
+      if (!m) throw fail(404, 'This milestone no longer exists.');
+      const wasDone = Boolean(m.done_at);
+      const done = body.done ?? wasDone;
+      await db.query('UPDATE milestones SET title = $2, due_date = $3, done_at = $4 WHERE id = $1', [
+        id, body.title ?? m.title, body.due_date === undefined ? m.due_date : body.due_date,
+        done ? m.done_at ?? new Date() : null,
+      ]);
+      if (done !== wasDone) {
+        await log(db, m.project_id, req.user.id, done ? 'milestone_done' : 'milestone_reopened', { title: m.title });
+      }
+    });
+    res.json({ ok: true });
+  });
+
+  r.delete('/milestones/:id', editor, async (req, res) => {
+    const id = idOf(req);
+    await tx(pool, async (db) => {
+      const { rows } = await db.query('DELETE FROM milestones WHERE id = $1 RETURNING project_id, title', [id]);
+      if (rows[0]) await log(db, rows[0].project_id, req.user.id, 'milestone_removed', { title: rows[0].title });
+    });
+    res.json({ ok: true });
+  });
+
+  // ---- Updates and comments. Viewers can comment; only editors can report health. ----
+  r.post('/projects/:id/updates', viewer, async (req, res) => {
+    const id = idOf(req);
+    const body = s.update.parse(req.body);
+    if (body.health && req.user.role === 'viewer') throw fail(403, 'Viewers can comment but not change project health.');
+    await tx(pool, async (db) => {
+      await db.query('INSERT INTO updates (project_id, user_id, body, health) VALUES ($1, $2, $3, $4)', [
+        id, req.user.id, body.body, body.health,
+      ]);
+      if (body.health) {
+        await db.query('UPDATE projects SET health = $2, updated_at = now() WHERE id = $1', [id, body.health]);
+      }
+    });
+    res.status(201).json({ ok: true });
+  });
+
+  r.delete('/updates/:id', viewer, async (req, res) => {
+    const { rowCount } = await pool.query('DELETE FROM updates WHERE id = $1 AND (user_id = $2 OR $3)', [
+      idOf(req), req.user.id, req.user.role === 'admin',
+    ]);
+    if (!rowCount) throw fail(403, 'You can only delete your own updates.');
+    res.json({ ok: true });
+  });
+
+  // ---- Settings ----
+  r.patch('/settings', admin, async (req, res) => {
+    await pool.query('UPDATE settings SET capacity_hours = $1', [s.settings.parse(req.body).capacity_hours]);
+    res.json({ ok: true });
+  });
+
+  r.post('/departments', editor, async (req, res) => {
+    const { rows } = await pool.query('INSERT INTO departments (name) VALUES ($1) RETURNING id, name', [
+      s.department.parse(req.body).name,
+    ]);
+    res.status(201).json(rows[0]);
+  });
+
+  r.patch('/departments/:id', admin, async (req, res) => {
+    await pool.query('UPDATE departments SET name = $2 WHERE id = $1', [idOf(req), s.department.parse(req.body).name]);
+    res.json({ ok: true });
+  });
+
+  r.delete('/departments/:id', admin, async (req, res) => {
+    await pool.query('DELETE FROM departments WHERE id = $1', [idOf(req)]);
+    res.json({ ok: true });
+  });
+
+  r.get('/users', admin, async (_req, res) => {
+    const { rows } = await pool.query(
+      `SELECT id, email, name, role, active, last_login_at, password_hash IS NOT NULL AS joined
+       FROM users ORDER BY active DESC, lower(name)`,
+    );
+    res.json(rows);
+  });
+
+  r.post('/users', admin, async (req, res) => {
+    const body = s.invite.parse(req.body);
+    const token = await tx(pool, async (db) => {
+      const { rows } = await db.query('INSERT INTO users (email, name, role) VALUES ($1, $2, $3) RETURNING id', [
+        body.email, body.name, body.role,
+      ]);
+      return auth.createInvite(db, rows[0].id);
+    });
+    res.status(201).json({ token });
+  });
+
+  r.post('/users/:id/link', admin, async (req, res) => {
+    const id = idOf(req);
+    const token = await tx(pool, async (db) => {
+      const { rows } = await db.query('SELECT 1 FROM users WHERE id = $1 AND active', [id]);
+      if (!rows[0]) throw fail(404, 'Turn this account back on first.');
+      return auth.createInvite(db, id);
+    });
+    res.json({ token });
+  });
+
+  r.patch('/users/:id', admin, async (req, res) => {
+    const id = idOf(req);
+    const body = s.userPatch.parse(req.body);
+    await tx(pool, async (db) => {
+      // Lock the admins so two of them cannot demote each other at the same moment.
+      await db.query(`SELECT id FROM users WHERE role = 'admin' ORDER BY id FOR UPDATE`);
+      const user = (await db.query('SELECT * FROM users WHERE id = $1 FOR UPDATE', [id])).rows[0];
+      if (!user) throw fail(404, 'This person no longer exists.');
+      const next = { ...user, ...body };
+      await db.query('UPDATE users SET name = $2, role = $3, active = $4 WHERE id = $1', [id, next.name, next.role, next.active]);
+      const left = await db.query(`SELECT 1 FROM users WHERE role = 'admin' AND active AND password_hash IS NOT NULL LIMIT 1`);
+      if (!left.rows[0]) throw fail(400, 'There must be at least one active admin.');
+      if (!next.active) {
+        await db.query('DELETE FROM sessions WHERE user_id = $1', [id]);
+        await db.query('DELETE FROM invites WHERE user_id = $1', [id]);
+      }
+    });
+    res.json({ ok: true });
+  });
+
+  return r;
+}

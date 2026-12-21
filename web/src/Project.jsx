@@ -1,0 +1,157 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { api } from './api.js';
+import { HEALTH, PRIORITY, STAGES, day, fmtDate, hours, upkeep } from './lib.js';
+import { ProjectForm } from './ProjectForm.jsx';
+import { ErrorNote, Field, Health, Options, Stage, useAction } from './ui.jsx';
+
+const FIELD_NAMES = {
+  name: 'name', summary: 'description', stage: 'stage', health: 'health', priority: 'priority', department_id: 'department',
+  owner: 'owner', start_date: 'start date', target_date: 'target date', build_hours: 'build hours',
+  maintenance_hours: 'maintenance hours', maintenance_period: 'maintenance period', hours_saved: 'time saved', link: 'link',
+};
+const MILESTONE_ACTIONS = {
+  milestone_added: 'added the milestone', milestone_done: 'completed the milestone',
+  milestone_reopened: 'reopened the milestone', milestone_removed: 'removed the milestone',
+};
+function describe({ action, detail }) {
+  if (action === 'created') return 'created this project';
+  if (action === 'imported') return 'imported this project';
+  if (action !== 'changed') return `${MILESTONE_ACTIONS[action]} "${detail.title}"`;
+  const show = (field, v) => {
+    if (v == null || v === '') return 'blank';
+    if (field.endsWith('_date')) return fmtDate(v);
+    return { stage: STAGES, health: HEALTH, priority: PRIORITY }[field]?.[v] ?? String(v);
+  };
+  return detail.changes.map(({ field, from, to }) =>
+    field === 'summary' || field === 'link' ? `edited the ${FIELD_NAMES[field]}`
+      : `changed ${FIELD_NAMES[field]} from ${show(field, from)} to ${show(field, to)}`).join(', ');
+}
+
+function Milestones({ projectId, items, canEdit, act }) {
+  const add = async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const { title, due_date } = Object.fromEntries(new FormData(form));
+    if (await act(`/projects/${projectId}/milestones`, 'POST', { title, due_date: due_date || null })) form.reset();
+  };
+  return (
+    <section>
+      <h2>Milestones</h2>
+      {!items.length && <p className="empty">No milestones yet.</p>}
+      <ul className="rows milestones">
+        {items.map((m) => (
+          <li key={m.id} className={m.done_at ? 'done' : ''}>
+            <label>
+              <input type="checkbox" checked={Boolean(m.done_at)} disabled={!canEdit} onChange={(e) => act(`/milestones/${m.id}`, 'PATCH', { done: e.target.checked })} />
+              <span>{m.title}</span>
+            </label>
+            {m.due_date && <time dateTime={m.due_date} className={!m.done_at && m.due_date < day() ? 'late' : ''}>{!m.done_at && m.due_date < day() && 'Overdue, '}{fmtDate(m.due_date)}</time>}
+            {canEdit && <button className="link" aria-label={`Remove ${m.title}`} onClick={() => act(`/milestones/${m.id}`, 'DELETE')}>Remove</button>}
+          </li>
+        ))}
+      </ul>
+      {canEdit && (
+        <form onSubmit={add} className="inline-form">
+          <Field label="New milestone">{(p) => <input {...p} name="title" required maxLength={200} />}</Field>
+          <Field label="Due">{(p) => <input {...p} name="due_date" type="date" />}</Field>
+          <button>Add milestone</button>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function Updates({ project, items, user, canEdit, act }) {
+  const post = async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const { body, health } = Object.fromEntries(new FormData(form));
+    if (await act(`/projects/${project.id}/updates`, 'POST', { body, health: health || null })) form.reset();
+  };
+  return (
+    <section>
+      <h2>Updates</h2>
+      <form onSubmit={post} className="composer">
+        <Field label={canEdit ? 'Post an update or comment' : 'Leave a comment or question'}>{(p) => <textarea {...p} name="body" rows={3} required maxLength={4000} />}</Field>
+        <div className="actions">
+          {canEdit && <select name="health" aria-label="Type of post" defaultValue=""><option value="">Comment only</option>
+            {Object.entries(HEALTH).map(([k, v]) => <option key={k} value={k}>Status update: {v}</option>)}</select>}
+          <button className="primary">Post</button>
+        </div>
+      </form>
+      {!items.length && <p className="empty">No updates yet.</p>}
+      <ul className="rows">
+        {items.map((u) => (
+          <li key={u.id}>
+            <div><p className="quiet-text"><b>{u.author}</b>, {fmtDate(u.created_at)}</p><p className="prose">{u.body}</p>
+              {(u.user_id === user.id || user.role === 'admin') && <button className="link" onClick={() => window.confirm('Delete this post?') && act(`/updates/${u.id}`, 'DELETE')}>Delete</button>}</div>
+            {u.health && <Health value={u.health} />}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function Project({ departments, user, canEdit, isAdmin, reload }) {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const [data, setData] = useState(null);
+  const [problem, setProblem] = useState('');
+  const [editing, setEditing] = useState(false);
+  const { error, run } = useAction();
+
+  const load = useCallback(async () => {
+    try { setData(await api(`/projects/${id}`)); setProblem(''); } catch (err) { setProblem(err.message); }
+  }, [id]);
+  useEffect(() => { load(); }, [load]);
+
+  if (!data) return problem ? <><ErrorNote>{problem}</ErrorNote><Link to="/projects">All projects</Link></> : <p className="loading">Loading project…</p>;
+
+  const act = (path, method, body) => run(async () => { await api(path, { method, body }); await load(); });
+  const remove = async () => {
+    if (!window.confirm(`Delete "${data.project.name}" with its updates and milestones? This cannot be undone. To keep the history, set its stage to Retired instead.`)) return;
+    if (await run(() => api(`/projects/${id}`, { method: 'DELETE' }))) navigate('/projects');
+  };
+  const p = data.project;
+  const facts = [
+    ['Department', p.department], ['Owner', p.owner], ['Priority', PRIORITY[p.priority]],
+    ['Start date', fmtDate(p.start_date)], ['Target date', fmtDate(p.target_date)],
+    ['Build and install', hours(p.build_hours)],
+    ['Maintenance', p.maintenance_hours == null ? 'Not estimated' : `${hours(p.maintenance_hours)} a ${p.maintenance_period}${p.maintenance_period === 'month' ? ` (${hours(upkeep(p))} a year)` : ''}`],
+    ['Time it saves', p.hours_saved == null ? 'Not estimated' : `${hours(p.hours_saved)} a year`],
+  ];
+  return (
+    <>
+      <p className="crumb"><Link to="/projects">All projects</Link></p>
+      <div className="page-head">
+        <h1>{p.name}</h1><Stage value={p.stage} /><Health value={p.health} />
+        {canEdit && <button className="push primary" onClick={() => setEditing(true)}>Edit project</button>}
+      </div>
+      <ErrorNote>{error || problem}</ErrorNote>
+      <div className="detail">
+        <div>
+          <p className="prose lede">{p.summary || 'No description yet.'}</p>
+          <Updates project={p} items={data.updates} user={user} canEdit={canEdit} act={act} />
+          <Milestones projectId={p.id} items={data.milestones} canEdit={canEdit} act={act} />
+        </div>
+        <aside>
+          <h2>Details</h2>
+          <dl className="facts">
+            {facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || 'Not set'}</dd></div>)}
+            {p.link && <div><dt>Link</dt><dd><a href={p.link} target="_blank" rel="noreferrer">{p.link.replace(/^https?:\/\//i, '')}</a></dd></div>}
+          </dl>
+          <details>
+            <summary>Change history</summary>
+            <ul className="history">
+              {data.activity.map((a) => <li key={a.id}><b>{a.author}</b> {describe(a)}<span className="quiet-text"> {fmtDate(a.created_at)}</span></li>)}
+            </ul>
+          </details>
+          {isAdmin && <button className="danger" onClick={remove}>Delete project</button>}
+        </aside>
+      </div>
+      {editing && <ProjectForm project={p} departments={departments} onClose={() => setEditing(false)} onSaved={async () => { await Promise.all([load(), reload()]); setEditing(false); }} />}
+    </>
+  );
+}

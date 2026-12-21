@@ -1,0 +1,62 @@
+import { z } from 'zod';
+
+const text = (max) => z.string().trim().max(max);
+const required = (label, max) => text(max).min(1, `${label} is required.`);
+const hours = z.number().min(0, 'Hours cannot be negative.').max(1_000_000).nullable();
+const date = z.iso.date('Use a valid date.').nullable();
+
+export const health = z.enum(['on_track', 'at_risk', 'off_track']);
+export const stage = z.enum(['idea', 'planned', 'current', 'live', 'on_hold', 'retired']);
+export const password = z.string().min(12, 'Use at least 12 characters.').max(200);
+export const email = z.string().trim().toLowerCase().pipe(z.email('Enter a valid email address.'));
+export const role = z.enum(['admin', 'editor', 'viewer']);
+
+const projectFields = z.object({
+  name: required('Project name', 160),
+  summary: text(4000),
+  stage,
+  health,
+  priority: z.enum(['high', 'medium', 'low']),
+  department_id: z.number().int().nullable(),
+  owner: text(120),
+  start_date: date,
+  target_date: date,
+  build_hours: hours,
+  maintenance_hours: hours,
+  maintenance_period: z.enum(['year', 'month']),
+  hours_saved: hours,
+  // http(s) only: this is rendered as a link, so javascript: URLs must not get in.
+  link: text(500).refine((v) => v === '' || /^https?:\/\//i.test(v), 'Links must start with https://'),
+});
+
+export const projectPatch = projectFields.partial().strict();
+export const projectCreate = projectPatch.required({ name: true });
+
+export const importBody = z.object({
+  rows: z
+    .array(
+      z.object({
+        name: required('Project name', 160),
+        summary: text(4000).default(''),
+        stage: stage.default('idea'),
+        department: text(120).default(''),
+        owner: text(120).default(''),
+        build_hours: hours.default(null),
+        maintenance_hours: hours.default(null),
+        maintenance_period: z.enum(['year', 'month']).default('year'),
+      }),
+    )
+    .min(1)
+    .max(500),
+});
+
+export const milestone = z.object({ title: required('Milestone', 200), due_date: date });
+export const milestonePatch = z.object({ title: required('Milestone', 200), due_date: date, done: z.boolean() }).partial();
+export const update = z.object({ body: required('Update', 4000), health: health.nullable().default(null) });
+export const department = z.object({ name: required('Department', 120) });
+export const settings = z.object({ capacity_hours: z.number().positive('Enter a number above 0.').max(1_000_000) });
+export const login = z.object({ email, password: z.string().max(200) });
+export const invite = z.object({ email, name: required('Name', 120), role });
+export const userPatch = z.object({ name: required('Name', 120), role, active: z.boolean() }).partial();
+export const passwordChange = z.object({ current: z.string().max(200), password });
+export const acceptInvite = z.object({ password });
