@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from './api.js';
 import { ROLES, fmtDate } from './lib.js';
-import { ErrorNote, Field, Options, useAction } from './ui.jsx';
+import { CopyLink, ErrorNote, Field, Options, useAction } from './ui.jsx';
 
 function Password() {
   const { busy, error, run } = useAction();
@@ -29,12 +29,11 @@ function Password() {
 function People({ me }) {
   const [people, setPeople] = useState([]);
   const [link, setLink] = useState(null);
-  const [copied, setCopied] = useState(false);
   const { busy, error, run } = useAction();
   const load = useCallback(async () => setPeople(await api('/users')), []);
   useEffect(() => { run(load); }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const showLink = (name, token) => { setCopied(false); setLink({ name, url: `${window.location.origin}/invite/${token}` }); };
+  const showLink = (name, token) => setLink({ name, url: `${window.location.origin}/invite/${token}` });
   const invite = async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
@@ -56,11 +55,8 @@ function People({ me }) {
       </form>
       <ErrorNote>{error}</ErrorNote>
       {link && (
-        <div className="link-box" role="status">
-          <Field label={`Send this link to ${link.name}`} hint="It lets them choose a password, works once, and expires in 7 days. You will not see it again.">
-            {(p) => <input {...p} readOnly value={link.url} onFocus={(e) => e.target.select()} />}
-          </Field>
-          <button onClick={() => navigator.clipboard.writeText(link.url).then(() => setCopied(true), () => {})}>{copied ? 'Copied' : 'Copy link'}</button>
+        <div role="status">
+          <CopyLink label={`Send this link to ${link.name}`} hint="It lets them choose a password, works once, and expires in 7 days. You will not see it again." url={link.url} />
         </div>
       )}
       <div className="scroll"><table>
@@ -118,6 +114,23 @@ function Departments({ departments, projects, reload }) {
   );
 }
 
+function Requests({ settings, reload }) {
+  const { busy, error, run } = useAction();
+  const open = settings.public_requests;
+  const toggle = () => run(async () => { await api('/settings', { method: 'PATCH', body: { public_requests: !open } }); await reload(); });
+  return (
+    <section>
+      <h2>Request form</h2>
+      <p>{open
+        ? 'Anyone with this link can request a project without an account. They cannot see anything else in the tracker.'
+        : 'The form is closed to people without an account. Anyone who can sign in can still use it.'}</p>
+      {open && <CopyLink label="Link to share" url={`${window.location.origin}/request`} />}
+      <button disabled={busy} onClick={toggle}>{open ? 'Close the public form' : 'Open the public form'}</button>
+      <ErrorNote>{error}</ErrorNote>
+    </section>
+  );
+}
+
 function Capacity({ settings, reload }) {
   const { busy, error, run } = useAction();
   const [saved, setSaved] = useState(false);
@@ -145,7 +158,7 @@ export function Settings({ user, isAdmin, departments, projects, settings, reloa
   return (
     <div className="settings">
       <h1>Settings</h1>
-      {isAdmin && <><People me={user} /><Departments {...{ departments, projects, reload }} /><Capacity settings={settings} reload={reload} /></>}
+      {isAdmin && <><People me={user} /><Requests settings={settings} reload={reload} /><Departments {...{ departments, projects, reload }} /><Capacity settings={settings} reload={reload} /></>}
       <Password />
     </div>
   );

@@ -31,6 +31,17 @@ export function Field({ label, hint, children, className = '' }) {
 export const Options = ({ of }) =>
   Object.entries(of).map(([value, label]) => <option key={value} value={value}>{label}</option>);
 
+/** A read-only address with a button to copy it. */
+export function CopyLink({ label, hint, url }) {
+  const [copied, setCopied] = useState('');
+  return (
+    <div className="link-box">
+      <Field label={label} hint={hint}>{(p) => <input {...p} readOnly value={url} onFocus={(e) => e.target.select()} />}</Field>
+      <button onClick={() => navigator.clipboard.writeText(url).then(() => setCopied(url), () => {})}>{copied === url ? 'Copied' : 'Copy link'}</button>
+    </div>
+  );
+}
+
 export const ErrorNote = ({ children }) => (children ? <p className="error" role="alert">{children}</p> : null);
 
 export function Dialog({ title, onClose, children }) {

@@ -4,7 +4,7 @@ One place to see what is being built, who it is for, how it is going, and how mu
 
 - **Overview:** hours committed against one full-time year, what needs attention, what is due soon, hours by department. Prints to a clean PDF.
 - **Projects:** searchable list, grouped by department or as a drag-and-drop board, Excel import, CSV export.
-- **Request form:** anyone signed in can suggest a project at `/request`. It arrives as an *Idea*, listed under *Requests to review* on the Overview.
+- **Request form:** anyone can suggest a project at `/request`, with or without an account. It arrives as an *Idea*, listed under *Requests to review* on the Overview.
 - **Issues:** a log of what is getting in the way, across all projects, by type. Mark each one resolved when it is fixed.
 - **Project page:** details, status updates, comments, issues, milestones and a full change history.
 - **Settings:** people and roles, departments, hours in a full-time year.
@@ -64,7 +64,10 @@ Colours and font are in `web/src/theme.css`, the names in `web/src/brand.js`, an
 
 - A request is a project in the *Idea* stage with a requester. Idea hours are not counted, so requests never change the committed hours.
 - It stays under *Requests to review* until an editor marks it as reviewed or moves it to another stage.
-- Requesters see their own requests, and the stage each has reached, on the request page.
+- People without an account give their name and email. They see only the form. Only editors and admins can see their email.
+- To limit spam, the public form has a hidden box that catches bots, and accepts 20 requests an hour from one network and 50 a day in total. An admin can close it in **Settings > Request form**.
+- If a public request uses the name of an existing project, a number is added to it, so the form does not reveal which projects exist.
+- Signed-in requesters see their own requests, and the stage each has reached, on the request page.
 
 ## Issues
 

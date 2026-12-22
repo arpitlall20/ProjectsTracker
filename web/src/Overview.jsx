@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { attention, byDepartment, day, fmt, fmtDate, isNewRequest, percent, plural, workload } from './lib.js';
-import { Health, Stage } from './ui.jsx';
+import { CopyLink, Health, Stage } from './ui.jsx';
 
 function Capacity({ projects, capacity }) {
   const w = workload(projects);
@@ -65,12 +65,12 @@ function Departments({ projects }) {
 }
 
 /** For editors, who are the ones that can act on a request. */
-function Requests({ projects }) {
+function Requests({ projects, open }) {
   const waiting = projects.filter(isNewRequest).sort((a, b) => a.created_at.localeCompare(b.created_at));
   return (
     <section>
       <h2>Requests to review</h2>
-      {!waiting.length ? <p className="empty">No requests are waiting. Departments can send one from the <Link to="/request">request form</Link>.</p> : (
+      {!waiting.length ? <p className="empty">No requests are waiting.</p> : (
         <ul className="rows">
           {waiting.map((p) => (
             <li key={p.id}>
@@ -81,6 +81,7 @@ function Requests({ projects }) {
           ))}
         </ul>
       )}
+      {open && <CopyLink label="Request form link" hint="Send this to departments. They do not need an account." url={`${window.location.origin}/request`} />}
     </section>
   );
 }
@@ -130,7 +131,7 @@ export function Overview({ projects, milestones, updates, issues, settings, canE
       </dl>
 
       <div className="columns">
-        {canEdit && <Requests projects={projects} />}
+        {canEdit && <Requests projects={projects} open={settings.public_requests} />}
         <section>
           <h2>Needs attention</h2>
           {!flagged.length ? <p className="empty">Nothing needs attention.</p> : (

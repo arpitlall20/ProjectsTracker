@@ -44,7 +44,7 @@ export function workload(projects) {
 }
 
 /** Sent in through the request form, and nobody has reviewed it yet. */
-export const isNewRequest = (p) => p.requested_by != null && !p.reviewed_at;
+export const isNewRequest = (p) => p.requester != null && !p.reviewed_at;
 
 /** Projects grouped by department: A to Z, with projects that have no department last. */
 export function byDepartment(projects) {

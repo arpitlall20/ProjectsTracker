@@ -38,6 +38,17 @@ export const projectRequest = projectFields
   .extend({ name: required('Name', 160), summary: required('Description', 4000) })
   .strict();
 
+/** From someone without an account. The department is typed, so the form does not have to list ours. */
+export const publicRequest = z.object({
+  name: required('Name of your idea', 150),
+  summary: required('Description', 3500),
+  hours_saved: hours.default(null),
+  department: required('Department', 120),
+  requester_name: required('Your name', 120),
+  requester_email: email.pipe(z.string().max(254)),
+  leave_empty: z.literal('', 'This request could not be sent. Reload the page and try again.'),
+}).strict();
+
 export const importBody = z.object({
   rows: z
     .array(
@@ -68,7 +79,10 @@ export const issuePatch = z.object({
 }).partial().strict();
 export const issueCreate = issuePatch.omit({ resolved: true }).required({ title: true, type: true });
 export const department = z.object({ name: required('Department', 120) });
-export const settings = z.object({ capacity_hours: z.number().positive('Enter a number above 0.').max(1_000_000) });
+export const settings = z.object({
+  capacity_hours: z.number().positive('Enter a number above 0.').max(1_000_000),
+  public_requests: z.boolean(),
+}).partial().strict();
 export const login = z.object({ email, password: z.string().max(200) });
 export const invite = z.object({ email, name: required('Name', 120), role });
 export const userPatch = z.object({ name: required('Name', 120), role, active: z.boolean() }).partial();

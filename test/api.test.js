@@ -183,6 +183,52 @@ test('the API end to end', options, async (t) => {
     assert.equal((await get(projectId)).project.reviewed_at, null);
   });
 
+  await t.test('people without an account can send a request and learn nothing else', async () => {
+    const ask = (body, who = anon) => who('POST', '/requests/public', {
+      name: 'Hall roster', summary: 'Shared by email', department: 'finance',
+      requester_name: 'Pat', requester_email: 'Pat@Example.org', leave_empty: '', ...body,
+    });
+    const projects = async (who = admin) => (await who('GET', '/workspace')).data.projects;
+    assert.deepEqual((await anon('GET', '/requests/public')).data, { open: true });
+    assert.equal((await ask({ leave_empty: 'spam' })).status, 400);
+    assert.equal((await ask({ requester_email: 'nope' })).status, 400);
+    assert.equal((await ask({ stage: 'current' })).status, 400);
+    assert.deepEqual(await ask(), { status: 201, data: { ok: true } });
+
+    const sent = (await projects()).find((p) => p.name === 'Hall roster');
+    assert.deepEqual(
+      [sent.stage, sent.department, sent.requester, sent.requester_email, sent.requested_by, sent.reviewed_at],
+      ['idea', 'Finance', 'Pat', 'pat@example.org', null, null],
+    );
+    assert.deepEqual((await admin('GET', `/projects/${sent.id}`)).data.activity.map((a) => [a.author, a.action]), [['Pat', 'requested']]);
+
+    // Viewers do not get the email from either place.
+    assert.ok(!('requester_email' in (await projects(viewer)).find((p) => p.id === sent.id)));
+    assert.ok(!('requester_email' in (await viewer('GET', `/projects/${sent.id}`)).data.project));
+
+    // A name that is taken gets the same reply, and an unknown department is kept.
+    assert.deepEqual(await ask({ name: 'BOT', department: 'Archives' }), { status: 201, data: { ok: true } });
+    const second = (await projects()).find((p) => p.name === 'BOT (2)');
+    assert.equal(second.department_id, null);
+    assert.match(second.summary, /Department: Archives$/);
+
+    await admin('POST', `/projects/${sent.id}/review`);
+    assert.ok((await projects()).find((p) => p.id === sent.id).reviewed_at);
+
+    assert.equal((await viewer('PATCH', '/settings', { public_requests: false })).status, 403);
+    assert.equal((await admin('PATCH', '/settings', { public_requests: false })).status, 200);
+    assert.equal((await admin('GET', '/workspace')).data.settings.capacity_hours, 1976);
+    assert.equal((await ask({ name: 'Late' })).status, 403);
+    await admin('PATCH', '/settings', { public_requests: true });
+
+    // 50 in a day from everyone together, then 20 an hour from one address.
+    await pool.query(`INSERT INTO projects (name, requester_name, requester_email) SELECT 'Spam ' || n, 'S', 's@example.org' FROM generate_series(1, 48) n`);
+    assert.match((await ask({ name: 'One more' })).data.error, /today/);
+    await pool.query(`DELETE FROM projects WHERE name LIKE 'Spam %'`);
+    for (let i = 0; i < 18; i++) assert.equal((await ask({ name: `Idea ${i}` })).status, 201);
+    assert.match((await ask({ name: 'One more' })).data.error, /network/);
+  });
+
   await t.test('a status update sets project health', async () => {
     await admin('POST', `/projects/${projectId}/updates`, { body: 'Waiting on access', health: 'at_risk' });
     assert.equal((await admin('GET', `/projects/${projectId}`)).data.project.health, 'at_risk');
