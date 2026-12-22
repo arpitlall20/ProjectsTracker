@@ -3,7 +3,7 @@
 One place to see what is being built, who it is for, how it is going, and how much time it takes to build and look after.
 
 - **Overview:** hours committed against one full-time year, what needs attention, what is due soon, hours by department. Prints to a clean PDF.
-- **Projects:** searchable list or drag-and-drop board, Excel import, CSV export.
+- **Projects:** searchable list, grouped by department or as a drag-and-drop board, Excel import, CSV export.
 - **Project page:** details, status updates, comments, milestones and a full change history.
 - **Settings:** people and roles, departments, hours in a full-time year.
 

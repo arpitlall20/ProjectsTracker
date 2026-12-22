@@ -2,29 +2,38 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from './api.js';
 import { ImportDialog } from './ImportDialog.jsx';
-import { HEALTH, STAGES, day, fmt, fmtDate, toCsv, upkeep } from './lib.js';
+import { HEALTH, STAGES, byDepartment, day, fmt, fmtDate, plural, toCsv, upkeep, workload } from './lib.js';
 import { ProjectForm } from './ProjectForm.jsx';
 import { ErrorNote, Health, Options, Stage, useAction } from './ui.jsx';
 
 const orDash = (n) => (n == null ? <span className="quiet-text">Not set</span> : fmt(n));
 
-function List({ projects }) {
+const Row = ({ p, grouped }) => (
+  <tr>
+    <th scope="row"><Link to={`/projects/${p.id}`}>{p.name}</Link>{p.summary && <p className="clamp">{p.summary}</p>}</th>
+    <td><Stage value={p.stage} /></td><td><Health value={p.health} /></td>
+    {!grouped && <td>{p.department}</td>}<td>{p.owner}</td><td className="nowrap">{fmtDate(p.target_date)}</td>
+    <td className="num">{orDash(p.build_hours)}</td><td className="num">{orDash(upkeep(p))}</td>
+  </tr>
+);
+
+function List({ projects, grouped }) {
   return (
     <div className="scroll"><table className="projects">
       <thead><tr>
-        <th>Project</th><th>Stage</th><th>Health</th><th>Department</th><th>Owner</th><th>Target</th>
+        <th>Project</th><th>Stage</th><th>Health</th>{!grouped && <th>Department</th>}<th>Owner</th><th>Target</th>
         <th className="num">Build hours</th><th className="num">Upkeep a year</th>
       </tr></thead>
-      <tbody>
-        {projects.map((p) => (
-          <tr key={p.id}>
-            <th scope="row"><Link to={`/projects/${p.id}`}>{p.name}</Link>{p.summary && <p className="clamp">{p.summary}</p>}</th>
-            <td><Stage value={p.stage} /></td><td><Health value={p.health} /></td>
-            <td>{p.department}</td><td>{p.owner}</td><td className="nowrap">{fmtDate(p.target_date)}</td>
-            <td className="num">{orDash(p.build_hours)}</td><td className="num">{orDash(upkeep(p))}</td>
+      {!grouped ? <tbody>{projects.map((p) => <Row key={p.id} p={p} />)}</tbody> : byDepartment(projects).map((g) => (
+        <tbody key={g.id ?? 'none'}>
+          <tr className="group">
+            <th scope="rowgroup" colSpan={7}>
+              {g.name} <span>{plural(g.projects.length, 'project')}, {plural(workload(g.projects).committed, 'hour')} committed</span>
+            </th>
           </tr>
-        ))}
-      </tbody>
+          {g.projects.map((p) => <Row key={p.id} p={p} grouped />)}
+        </tbody>
+      ))}
     </table></div>
   );
 }
@@ -75,7 +84,7 @@ export function Projects({ projects, departments, canEdit, reload }) {
     (!q || [p.name, p.summary, p.owner, p.department].some((v) => v?.toLowerCase().includes(q)))
     && (!get('stage') || p.stage === get('stage'))
     && (!get('health') || p.health === get('health'))
-    && (!get('dept') || String(p.department_id) === get('dept')));
+    && (!get('dept') || String(p.department_id ?? 'none') === get('dept')));
 
   const move = (id, stage) => {
     if (!projects.some((p) => p.id === id && p.stage !== stage)) return;
@@ -107,14 +116,16 @@ export function Projects({ projects, departments, canEdit, reload }) {
             <select aria-label="Health" value={get('health')} onChange={(e) => set('health', e.target.value)}><option value="">Any health</option><Options of={HEALTH} /></select>
             <select aria-label="Department" value={get('dept')} onChange={(e) => set('dept', e.target.value)}>
               <option value="">All departments</option>{departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              <option value="none">No department</option>
             </select>
             <div className="toggle push" role="group" aria-label="View">
-              <button aria-pressed={get('view') !== 'board'} onClick={() => set('view', '')}>List</button>
+              <button aria-pressed={!['department', 'board'].includes(get('view'))} onClick={() => set('view', '')}>List</button>
+              <button aria-pressed={get('view') === 'department'} onClick={() => set('view', 'department')}>By department</button>
               <button aria-pressed={get('view') === 'board'} onClick={() => set('view', 'board')}>Board</button>
             </div>
           </div>
           {!shown.length ? <p className="empty">No projects match these filters. <button className="link" onClick={() => setParams({}, { replace: true })}>Clear filters</button></p>
-            : get('view') === 'board' ? <Board projects={shown} canEdit={canEdit} onMove={move} /> : <List projects={shown} />}
+            : get('view') === 'board' ? <Board projects={shown} canEdit={canEdit} onMove={move} /> : <List projects={shown} grouped={get('view') === 'department'} />}
         </>
       )}
       {open === 'new' && <ProjectForm departments={departments} onClose={() => setOpen(null)} onSaved={(id) => navigate(`/projects/${id}`)} />}

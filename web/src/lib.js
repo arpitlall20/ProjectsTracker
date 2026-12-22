@@ -40,6 +40,13 @@ export function workload(projects) {
   return { ...total, committed: total.build + total.upkeep };
 }
 
+/** Projects grouped by department: A to Z, with projects that have no department last. */
+export function byDepartment(projects) {
+  return [...Map.groupBy(projects, (p) => p.department_id)]
+    .map(([id, list]) => ({ id, name: list[0].department ?? 'No department', projects: list }))
+    .sort((a, b) => (a.id == null) - (b.id == null) || a.name.localeCompare(b.name));
+}
+
 /** Reasons a project needs someone to look at it, worst first. */
 export function attention(p, milestones, today = day(), staleBefore = day(-30)) {
   if (!['planned', 'current', 'live'].includes(p.stage)) return [];

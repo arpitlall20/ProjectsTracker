@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { attention, day, fmt, fmtDate, percent, plural, workload } from './lib.js';
+import { attention, byDepartment, day, fmt, fmtDate, percent, plural, workload } from './lib.js';
 import { Health, Stage } from './ui.jsx';
 
 function Capacity({ projects, capacity }) {
@@ -34,8 +34,8 @@ function Capacity({ projects, capacity }) {
 }
 
 function Departments({ projects }) {
-  const groups = Map.groupBy(projects.filter((p) => ['current', 'live'].includes(p.stage)), (p) => p.department ?? 'No department');
-  const rows = [...groups].map(([name, list]) => ({ name, count: list.length, ...workload(list) }))
+  const rows = byDepartment(projects.filter((p) => ['current', 'live'].includes(p.stage)))
+    .map((g) => ({ id: g.id ?? 'none', name: g.name, count: g.projects.length, ...workload(g.projects) }))
     .sort((a, b) => b.committed - a.committed || a.name.localeCompare(b.name));
   const max = Math.max(1, ...rows.map((r) => r.committed));
   return (
@@ -46,8 +46,8 @@ function Departments({ projects }) {
           <thead><tr><th>Department</th><th className="num">Projects</th><th className="num">Build</th><th className="num">Upkeep a year</th><th aria-hidden="true" /></tr></thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.name}>
-                <th scope="row">{r.name}</th><td className="num">{r.count}</td>
+              <tr key={r.id}>
+                <th scope="row"><Link to={`/projects?dept=${r.id}`}>{r.name}</Link></th><td className="num">{r.count}</td>
                 <td className="num">{fmt(r.build)}</td><td className="num">{fmt(r.upkeep)}</td>
                 <td className="bar-cell" aria-hidden="true">
                   <div className="bar">
