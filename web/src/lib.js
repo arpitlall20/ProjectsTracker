@@ -3,6 +3,8 @@ export const STAGES = {
 };
 export const HEALTH = { not_started: 'Not started', on_track: 'On track', at_risk: 'At risk', off_track: 'Off track' };
 export const PRIORITY = { high: 'High', medium: 'Medium', low: 'Low' };
+export const COMPLEXITY = { low: 'Low', medium: 'Medium', high: 'High' };
+export const QUICK_WIN = { auto: 'Decide from build hours', yes: 'Yes', no: 'No' };
 export const ISSUE_TYPES = {
   access: 'Access', communication: 'Communication', technical: 'Technical', data: 'Data', other: 'Other',
 };
@@ -11,6 +13,8 @@ export const ROLES = { admin: 'Admin', editor: 'Editor', viewer: 'Viewer' };
 const number = new Intl.NumberFormat('en-AU', { maximumFractionDigits: 1 });
 export const fmt = (n) => number.format(n);
 export const hours = (n) => (n == null ? 'Not estimated' : `${fmt(n)} ${n === 1 ? 'hour' : 'hours'}`);
+const money = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD', maximumFractionDigits: 0 });
+export const dollars = (n) => money.format(n);
 export const plural = (n, one, many = `${one}s`) => `${fmt(n)} ${n === 1 ? one : many}`;
 export const percent = (n) => `${fmt(n * 100)}%`;
 
@@ -41,6 +45,42 @@ export function workload(projects) {
     if (p.stage === 'planned') total.planned += (p.build_hours ?? 0) + (upkeep(p) ?? 0);
   }
   return { ...total, committed: total.build + total.upkeep };
+}
+
+// Ranking: money earned comes first, then money saved, then everything else.
+export const RANK_GROUPS = { revenue: 'Brings in money', savings: 'Saves money', other: 'No dollar value entered' };
+export const QUICK_WIN_HOURS = 8;
+const COMPLEXITY_WEIGHT = { low: 0.75, medium: 1, high: 1.5 };
+const PRIORITY_ORDER = ['high', 'medium', 'low'];
+const toDo = (p) => ['idea', 'planned', 'current'].includes(p.stage);
+
+/** Work still to do that is small enough for a quick win day, unless an editor has decided. */
+export const isQuickWin = (p) => toDo(p)
+  && (p.quick_win === 'auto' ? p.build_hours != null && p.build_hours < QUICK_WIN_HOURS : p.quick_win === 'yes');
+
+/** Build hours adjusted for complexity, or null when not estimated. At least 1, so tiny jobs do not divide by 0. */
+const effort = (p) => (p.build_hours == null ? null : Math.max(1, p.build_hours * COMPLEXITY_WEIGHT[p.complexity]));
+
+/**
+ * Work still to do, best first, as { p, rank, group, value, perHour }. In the two dollar groups, order is
+ * dollars a year for each hour of effort. The rest go by the priority set by hand, then time saved per hour.
+ * A project with no build hours goes after the estimated ones it would otherwise be compared with.
+ */
+export function rankProjects(projects) {
+  const groups = Object.keys(RANK_GROUPS);
+  return projects.filter(toDo).map((p) => {
+    const group = p.revenue > 0 ? 'revenue' : p.savings > 0 ? 'savings' : 'other';
+    const value = (p.revenue ?? 0) + (p.savings ?? 0);
+    const hoursOfEffort = effort(p);
+    const worth = group === 'other' ? p.hours_saved : value;
+    return { p, group, value, perHour: hoursOfEffort == null || worth == null ? null : worth / hoursOfEffort };
+  }).sort((a, b) =>
+    groups.indexOf(a.group) - groups.indexOf(b.group)
+    || (a.group === 'other' ? PRIORITY_ORDER.indexOf(a.p.priority) - PRIORITY_ORDER.indexOf(b.p.priority) : 0)
+    || (b.perHour ?? -1) - (a.perHour ?? -1)
+    || b.value - a.value
+    || a.p.name.localeCompare(b.p.name))
+    .map((x, i) => ({ ...x, rank: i + 1 }));
 }
 
 /** Sent in through the request form, and nobody has reviewed it yet. */
@@ -75,13 +115,17 @@ const csvCell = (v) => {
   return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 };
 
-export function toCsv(projects) {
+export function toCsv(projects, all = projects) {
+  const ranks = new Map(rankProjects(all).map((x) => [x.p.id, x.rank]));
   const cols = [
     ['Projects', (p) => p.name], ['What does it do', (p) => p.summary], ['Timing', (p) => STAGES[p.stage]],
     ['Dept', (p) => p.department], ['Owner', (p) => p.owner], ['Health', (p) => HEALTH[p.health]],
     ['Priority', (p) => PRIORITY[p.priority]], ['Start date', (p) => p.start_date], ['Target date', (p) => p.target_date],
     ['Build & install (hours)', (p) => p.build_hours], ['Maintenance (hours a year)', upkeep],
-    ['Time saved (hours a year)', (p) => p.hours_saved], ['Link', (p) => p.link],
+    ['Time saved (hours a year)', (p) => p.hours_saved],
+    ['Benefits', (p) => p.benefits], ['Revenue ($ a year)', (p) => p.revenue], ['Cost savings ($ a year)', (p) => p.savings],
+    ['Complexity', (p) => COMPLEXITY[p.complexity]], ['Quick win', (p) => (isQuickWin(p) ? 'Yes' : 'No')],
+    ['Priority rank', (p) => ranks.get(p.id)], ['Link', (p) => p.link],
   ];
   return [cols.map((c) => c[0]), ...projects.map((p) => cols.map((c) => c[1](p)))]
     .map((row) => row.map(csvCell).join(','))

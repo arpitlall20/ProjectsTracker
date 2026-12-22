@@ -2,15 +2,19 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from './api.js';
 import { ImportDialog } from './ImportDialog.jsx';
-import { HEALTH, STAGES, byDepartment, day, fmt, fmtDate, isNewRequest, plural, toCsv, upkeep, workload } from './lib.js';
+import { COMPLEXITY, HEALTH, PRIORITY, RANK_GROUPS, STAGES, byDepartment, day, dollars, fmt, fmtDate, isNewRequest, isQuickWin, plural, rankProjects, toCsv, upkeep, workload } from './lib.js';
 import { ProjectForm } from './ProjectForm.jsx';
 import { ErrorNote, Health, Options, Stage, useAction } from './ui.jsx';
 
 const orDash = (n) => (n == null ? <span className="quiet-text">Not set</span> : fmt(n));
 
+const Tags = ({ p }) => (
+  <>{isNewRequest(p) && <span className="tag">New request</span>}{isQuickWin(p) && <span className="tag">Quick win</span>}</>
+);
+
 const Row = ({ p, grouped }) => (
   <tr>
-    <th scope="row"><Link to={`/projects/${p.id}`}>{p.name}</Link>{isNewRequest(p) && <span className="tag">New request</span>}{p.summary && <p className="clamp">{p.summary}</p>}</th>
+    <th scope="row"><Link to={`/projects/${p.id}`}>{p.name}</Link><Tags p={p} />{p.summary && <p className="clamp">{p.summary}</p>}</th>
     <td><Stage value={p.stage} /></td><td><Health value={p.health} /></td>
     {!grouped && <td>{p.department}</td>}<td>{p.owner}</td><td className="nowrap">{fmtDate(p.target_date)}</td>
     <td className="num">{orDash(p.build_hours)}</td><td className="num">{orDash(upkeep(p))}</td>
@@ -38,6 +42,36 @@ function List({ projects, grouped }) {
   );
 }
 
+/** Ranks come from every project, so filtering the list does not renumber it. */
+function Ranked({ ranking }) {
+  if (!ranking.length) return <p className="empty">Only ideas, planned and current projects are ranked, and none match these filters.</p>;
+  return (
+    <>
+      <p className="quiet-text rank-note">Money earned ranks first, then money saved. Within each, the order is dollars a year for each build hour, adjusted for complexity. Projects with no dollar value go by their High, Medium or Low priority.</p>
+      <div className="scroll"><table className="projects">
+        <thead><tr>
+          <th className="num">Rank</th><th>Project</th><th>Stage</th><th className="num">Value a year</th><th className="num">Build hours</th><th>Complexity</th><th className="num">Value per hour</th>
+        </tr></thead>
+        {[...Map.groupBy(ranking, (x) => x.group)].map(([group, list]) => (
+          <tbody key={group}>
+            <tr className="group"><th scope="rowgroup" colSpan={7}>{RANK_GROUPS[group]} <span>{plural(list.length, 'project')}</span></th></tr>
+            {list.map(({ p, rank, value, perHour }) => (
+              <tr key={p.id}>
+                <td className="num rank">{rank}</td>
+                <th scope="row"><Link to={`/projects/${p.id}`}>{p.name}</Link><Tags p={p} />{(p.benefits || p.summary) && <p className="clamp">{p.benefits || p.summary}</p>}</th>
+                <td><Stage value={p.stage} /></td>
+                <td className="num">{group === 'other' ? `${PRIORITY[p.priority]} priority` : dollars(value)}</td>
+                <td className="num">{orDash(p.build_hours)}</td><td>{COMPLEXITY[p.complexity]}</td>
+                <td className="num">{perHour == null ? <span className="quiet-text">{p.build_hours == null ? 'Needs build hours' : 'Not set'}</span> : group === 'other' ? `${fmt(perHour)} hours saved` : dollars(perHour)}</td>
+              </tr>
+            ))}
+          </tbody>
+        ))}
+      </table></div>
+    </>
+  );
+}
+
 function Board({ projects, canEdit, onMove }) {
   const [over, setOver] = useState(null);
   return (
@@ -54,7 +88,7 @@ function Board({ projects, canEdit, onMove }) {
             <h2>{label} <span>{cards.length}</span></h2>
             {cards.map((p) => (
               <article key={p.id} draggable={canEdit} onDragStart={(e) => e.dataTransfer.setData('text/plain', String(p.id))}>
-                <Link to={`/projects/${p.id}`} draggable={false}>{p.name}</Link>{isNewRequest(p) && <span className="tag">New request</span>}
+                <Link to={`/projects/${p.id}`} draggable={false}>{p.name}</Link><Tags p={p} />
                 <p>{[p.department, p.owner].filter(Boolean).join(', ')}</p>
                 <Health value={p.health} />
                 {canEdit && (
@@ -84,7 +118,11 @@ export function Projects({ projects, departments, canEdit, reload }) {
     (!q || [p.name, p.summary, p.owner, p.department].some((v) => v?.toLowerCase().includes(q)))
     && (!get('stage') || p.stage === get('stage'))
     && (!get('health') || p.health === get('health'))
+    && (!get('quick') || isQuickWin(p))
     && (!get('dept') || String(p.department_id ?? 'none') === get('dept')));
+
+  const ids = new Set(shown.map((p) => p.id));
+  const view = ['priority', 'department', 'board'].includes(get('view')) ? get('view') : '';
 
   const move = (id, stage) => {
     if (!projects.some((p) => p.id === id && p.stage !== stage)) return;
@@ -92,7 +130,7 @@ export function Projects({ projects, departments, canEdit, reload }) {
   };
   const download = () => {
     // The byte order mark makes Excel read the file as UTF-8.
-    const url = URL.createObjectURL(new Blob(['\ufeff', toCsv(shown)], { type: 'text/csv' }));
+    const url = URL.createObjectURL(new Blob(['\ufeff', toCsv(shown, projects)], { type: 'text/csv' }));
     Object.assign(document.createElement('a'), { href: url, download: `projects-${day()}.csv` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
@@ -119,14 +157,17 @@ export function Projects({ projects, departments, canEdit, reload }) {
               <option value="">All departments</option>{departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               <option value="none">No department</option>
             </select>
+            <div className="toggle"><button aria-pressed={Boolean(get('quick'))} onClick={() => set('quick', get('quick') ? '' : '1')}>Quick wins only</button></div>
             <div className="toggle push" role="group" aria-label="View">
-              <button aria-pressed={!['department', 'board'].includes(get('view'))} onClick={() => set('view', '')}>List</button>
-              <button aria-pressed={get('view') === 'department'} onClick={() => set('view', 'department')}>By department</button>
-              <button aria-pressed={get('view') === 'board'} onClick={() => set('view', 'board')}>Board</button>
+              <button aria-pressed={!view} onClick={() => set('view', '')}>List</button>
+              <button aria-pressed={view === 'priority'} onClick={() => set('view', 'priority')}>By priority</button>
+              <button aria-pressed={view === 'department'} onClick={() => set('view', 'department')}>By department</button>
+              <button aria-pressed={view === 'board'} onClick={() => set('view', 'board')}>Board</button>
             </div>
           </div>
           {!shown.length ? <p className="empty">No projects match these filters. <button className="link" onClick={() => setParams({}, { replace: true })}>Clear filters</button></p>
-            : get('view') === 'board' ? <Board projects={shown} canEdit={canEdit} onMove={move} /> : <List projects={shown} grouped={get('view') === 'department'} />}
+            : view === 'board' ? <Board projects={shown} canEdit={canEdit} onMove={move} />
+            : view === 'priority' ? <Ranked ranking={rankProjects(projects).filter((x) => ids.has(x.p.id))} /> : <List projects={shown} grouped={view === 'department'} />}
         </>
       )}
       {open === 'new' && <ProjectForm departments={departments} onClose={() => setOpen(null)} onSaved={(id) => navigate(`/projects/${id}`)} />}

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from './api.js';
 import { ProjectIssues } from './Issues.jsx';
-import { HEALTH, PRIORITY, STAGES, day, fmtDate, hours, isNewRequest, upkeep } from './lib.js';
+import { COMPLEXITY, HEALTH, PRIORITY, QUICK_WIN, RANK_GROUPS, STAGES, day, dollars, fmtDate, hours, isNewRequest, isQuickWin, rankProjects, upkeep } from './lib.js';
 import { ProjectForm } from './ProjectForm.jsx';
 import { ErrorNote, Field, Health, Options, Stage, useAction } from './ui.jsx';
 
@@ -10,6 +10,7 @@ const FIELD_NAMES = {
   name: 'name', summary: 'description', stage: 'stage', health: 'health', priority: 'priority', department_id: 'department',
   owner: 'owner', start_date: 'start date', target_date: 'target date', build_hours: 'build hours',
   maintenance_hours: 'maintenance hours', maintenance_period: 'maintenance period', hours_saved: 'time saved', link: 'link',
+  benefits: 'benefits', revenue: 'money it brings in', savings: 'money it saves', complexity: 'complexity', quick_win: 'quick win',
 };
 const ITEM_ACTIONS = {
   milestone_added: 'added the milestone', milestone_done: 'completed the milestone',
@@ -26,10 +27,11 @@ function describe({ action, detail }) {
   const show = (field, v) => {
     if (v == null || v === '') return 'blank';
     if (field.endsWith('_date')) return fmtDate(v);
-    return { stage: STAGES, health: HEALTH, priority: PRIORITY }[field]?.[v] ?? String(v);
+    if (field === 'revenue' || field === 'savings') return `${dollars(v)} a year`;
+    return { stage: STAGES, health: HEALTH, priority: PRIORITY, complexity: COMPLEXITY, quick_win: QUICK_WIN }[field]?.[v] ?? String(v);
   };
   return detail.changes.map(({ field, from, to }) =>
-    field === 'summary' || field === 'link' ? `edited the ${FIELD_NAMES[field]}`
+    ['summary', 'link', 'benefits'].includes(field) ? `edited the ${FIELD_NAMES[field]}`
       : `changed ${FIELD_NAMES[field]} from ${show(field, from)} to ${show(field, to)}`).join(', ');
 }
 
@@ -120,18 +122,23 @@ export function Project({ projects, issues, departments, user, canEdit, isAdmin,
     if (await run(() => api(`/projects/${id}`, { method: 'DELETE' }))) navigate('/projects');
   };
   const p = data.project;
+  const ranking = rankProjects(projects);
+  const place = ranking.find((x) => x.p.id === p.id);
+  const aYear = (n) => (n == null ? 'Not estimated' : `${dollars(n)} a year`);
   const facts = [
+    ['Priority rank', place ? <>{place.rank} of {ranking.length}<br /><span className="quiet-text">{RANK_GROUPS[place.group]}</span></> : 'Only ideas, planned and current projects are ranked'],
     ['Department', p.department], ['Owner', p.owner], ...(p.requester ? [['Requested by', p.requester_email ? <>{p.requester}<br /><a href={`mailto:${p.requester_email}`}>{p.requester_email}</a></> : p.requester]] : []), ['Priority', PRIORITY[p.priority]],
     ['Start date', fmtDate(p.start_date)], ['Target date', fmtDate(p.target_date)],
     ['Build and install', hours(p.build_hours)],
     ['Maintenance', p.maintenance_hours == null ? 'Not estimated' : `${hours(p.maintenance_hours)} a ${p.maintenance_period}${p.maintenance_period === 'month' ? ` (${hours(upkeep(p))} a year)` : ''}`],
     ['Time it saves', p.hours_saved == null ? 'Not estimated' : `${hours(p.hours_saved)} a year`],
+    ['Money it brings in', aYear(p.revenue)], ['Money it saves', aYear(p.savings)], ['Complexity', COMPLEXITY[p.complexity]],
   ];
   return (
     <>
       <p className="crumb"><Link to="/projects">All projects</Link></p>
       <div className="page-head">
-        <h1>{p.name}</h1><Stage value={p.stage} /><Health value={p.health} />
+        <h1>{p.name}</h1><Stage value={p.stage} /><Health value={p.health} />{isQuickWin(p) && <span className="tag">Quick win</span>}
         {canEdit && <button className="push primary" onClick={() => setEditing(true)}>Edit project</button>}
       </div>
       <ErrorNote>{error || problem}</ErrorNote>
@@ -144,6 +151,7 @@ export function Project({ projects, issues, departments, user, canEdit, isAdmin,
       <div className="detail">
         <div>
           <p className="prose lede">{p.summary || 'No description yet.'}</p>
+          {p.benefits && <section><h2>Benefits</h2><p className="prose">{p.benefits}</p></section>}
           <Updates project={p} items={data.updates} user={user} canEdit={canEdit} act={act} />
           <ProjectIssues projectId={p.id} issues={issues} projects={projects} user={user} canEdit={canEdit} onChange={() => Promise.all([load(), reload()])} />
           <Milestones projectId={p.id} items={data.milestones} canEdit={canEdit} act={act} />

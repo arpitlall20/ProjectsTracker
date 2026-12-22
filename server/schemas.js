@@ -3,6 +3,8 @@ import { z } from 'zod';
 const text = (max) => z.string().trim().max(max);
 const required = (label, max) => text(max).min(1, `${label} is required.`);
 const hours = z.number().min(0, 'Hours cannot be negative.').max(1_000_000).nullable();
+const dollars = z.number().min(0, 'Dollar amounts cannot be negative.').max(1_000_000_000).nullable();
+const complexity = z.enum(['low', 'medium', 'high']);
 const date = z.iso.date('Use a valid date.').nullable();
 
 export const health = z.enum(['not_started', 'on_track', 'at_risk', 'off_track']);
@@ -25,6 +27,11 @@ const projectFields = z.object({
   maintenance_hours: hours,
   maintenance_period: z.enum(['year', 'month']),
   hours_saved: hours,
+  benefits: text(2000),
+  revenue: dollars,
+  savings: dollars,
+  complexity,
+  quick_win: z.enum(['auto', 'yes', 'no']),
   // http(s) only: this is rendered as a link, so javascript: URLs must not get in.
   link: text(500).refine((v) => v === '' || /^https?:\/\//i.test(v), 'Links must start with https://'),
 });
@@ -61,6 +68,10 @@ export const importBody = z.object({
         build_hours: hours.default(null),
         maintenance_hours: hours.default(null),
         maintenance_period: z.enum(['year', 'month']).default('year'),
+        benefits: text(2000).default(''),
+        revenue: dollars.default(null),
+        savings: dollars.default(null),
+        complexity: complexity.default('medium'),
       }),
     )
     .min(1)
