@@ -4,14 +4,15 @@ One place to see what is being built, who it is for, how it is going, and how mu
 
 - **Overview:** hours committed against one full-time year, what needs attention, what is due soon, hours by department. Prints to a clean PDF.
 - **Projects:** searchable list, grouped by department or as a drag-and-drop board, Excel import, CSV export.
+- **Request form:** anyone signed in can suggest a project at `/request`. It arrives as an *Idea*, listed under *Requests to review* on the Overview.
 - **Issues:** a log of what is getting in the way, across all projects, by type. Mark each one resolved when it is fixed.
 - **Project page:** details, status updates, comments, issues, milestones and a full change history.
 - **Settings:** people and roles, departments, hours in a full-time year.
 
 | Role | Can do |
 |---|---|
-| Viewer | See everything, comment, and add issues (and change the ones they added) |
-| Editor | Also add, import and change projects, and change any issue |
+| Viewer | See everything, comment, request projects, and add issues (and change the ones they added) |
+| Editor | Also add, import and change projects, review requests, and change any issue |
 | Admin | Also delete projects and any issue, manage people, departments and settings |
 
 ## Put it online
@@ -58,6 +59,12 @@ Colours and font are in `web/src/theme.css`, the names in `web/src/brand.js`, an
 - *Not started*, *On track*, *At risk* or *Off track*. Ideas begin as *Not started*.
 - Moving a *Not started* project to *Current* or *Live* makes it *On track*. Moving an *On track* project back to *Idea* makes it *Not started*. *At risk* and *Off track* are never changed for you.
 - Only *At risk* and *Off track* are flagged under Needs attention.
+
+## Requests
+
+- A request is a project in the *Idea* stage with a requester. Idea hours are not counted, so requests never change the committed hours.
+- It stays under *Requests to review* until an editor marks it as reviewed or moves it to another stage.
+- Requesters see their own requests, and the stage each has reached, on the request page.
 
 ## Issues
 

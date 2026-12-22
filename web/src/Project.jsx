@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from './api.js';
 import { ProjectIssues } from './Issues.jsx';
-import { HEALTH, PRIORITY, STAGES, day, fmtDate, hours, upkeep } from './lib.js';
+import { HEALTH, PRIORITY, STAGES, day, fmtDate, hours, isNewRequest, upkeep } from './lib.js';
 import { ProjectForm } from './ProjectForm.jsx';
 import { ErrorNote, Field, Health, Options, Stage, useAction } from './ui.jsx';
 
@@ -19,6 +19,8 @@ const ITEM_ACTIONS = {
 };
 function describe({ action, detail }) {
   if (action === 'created') return 'created this project';
+  if (action === 'requested') return 'requested this project';
+  if (action === 'reviewed') return 'marked this request as reviewed';
   if (action === 'imported') return 'imported this project';
   if (action !== 'changed') return `${ITEM_ACTIONS[action]} "${detail.title}"`;
   const show = (field, v) => {
@@ -119,7 +121,7 @@ export function Project({ projects, issues, departments, user, canEdit, isAdmin,
   };
   const p = data.project;
   const facts = [
-    ['Department', p.department], ['Owner', p.owner], ['Priority', PRIORITY[p.priority]],
+    ['Department', p.department], ['Owner', p.owner], ...(p.requester ? [['Requested by', p.requester]] : []), ['Priority', PRIORITY[p.priority]],
     ['Start date', fmtDate(p.start_date)], ['Target date', fmtDate(p.target_date)],
     ['Build and install', hours(p.build_hours)],
     ['Maintenance', p.maintenance_hours == null ? 'Not estimated' : `${hours(p.maintenance_hours)} a ${p.maintenance_period}${p.maintenance_period === 'month' ? ` (${hours(upkeep(p))} a year)` : ''}`],
@@ -133,6 +135,12 @@ export function Project({ projects, issues, departments, user, canEdit, isAdmin,
         {canEdit && <button className="push primary" onClick={() => setEditing(true)}>Edit project</button>}
       </div>
       <ErrorNote>{error || problem}</ErrorNote>
+      {isNewRequest(p) && (
+        <div className="notice">
+          <p><b>New request from {p.requester}, waiting for review.</b>{canEdit && ' Moving it to another stage also marks it as reviewed.'}</p>
+          {canEdit && <button onClick={() => act(`/projects/${id}/review`, 'POST')}>Mark as reviewed</button>}
+        </div>
+      )}
       <div className="detail">
         <div>
           <p className="prose lede">{p.summary || 'No description yet.'}</p>

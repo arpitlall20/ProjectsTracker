@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { attention, byDepartment, day, fmt, fmtDate, percent, plural, workload } from './lib.js';
+import { attention, byDepartment, day, fmt, fmtDate, isNewRequest, percent, plural, workload } from './lib.js';
 import { Health, Stage } from './ui.jsx';
 
 function Capacity({ projects, capacity }) {
@@ -64,6 +64,27 @@ function Departments({ projects }) {
   );
 }
 
+/** For editors, who are the ones that can act on a request. */
+function Requests({ projects }) {
+  const waiting = projects.filter(isNewRequest).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  return (
+    <section>
+      <h2>Requests to review</h2>
+      {!waiting.length ? <p className="empty">No requests are waiting. Departments can send one from the <Link to="/request">request form</Link>.</p> : (
+        <ul className="rows">
+          {waiting.map((p) => (
+            <li key={p.id}>
+              <div><Link to={`/projects/${p.id}`}>{p.name}</Link><p className="clamp">{p.summary}</p>
+                <p className="quiet-text">{[p.requester, p.department].filter(Boolean).join(', ')}</p></div>
+              <time dateTime={p.created_at}>{fmtDate(p.created_at)}</time>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export function Overview({ projects, milestones, updates, issues, settings, canEdit }) {
   if (!projects.length) {
     return (
@@ -109,6 +130,7 @@ export function Overview({ projects, milestones, updates, issues, settings, canE
       </dl>
 
       <div className="columns">
+        {canEdit && <Requests projects={projects} />}
         <section>
           <h2>Needs attention</h2>
           {!flagged.length ? <p className="empty">Nothing needs attention.</p> : (

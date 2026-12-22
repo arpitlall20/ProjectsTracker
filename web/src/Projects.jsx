@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from './api.js';
 import { ImportDialog } from './ImportDialog.jsx';
-import { HEALTH, STAGES, byDepartment, day, fmt, fmtDate, plural, toCsv, upkeep, workload } from './lib.js';
+import { HEALTH, STAGES, byDepartment, day, fmt, fmtDate, isNewRequest, plural, toCsv, upkeep, workload } from './lib.js';
 import { ProjectForm } from './ProjectForm.jsx';
 import { ErrorNote, Health, Options, Stage, useAction } from './ui.jsx';
 
@@ -10,7 +10,7 @@ const orDash = (n) => (n == null ? <span className="quiet-text">Not set</span> :
 
 const Row = ({ p, grouped }) => (
   <tr>
-    <th scope="row"><Link to={`/projects/${p.id}`}>{p.name}</Link>{p.summary && <p className="clamp">{p.summary}</p>}</th>
+    <th scope="row"><Link to={`/projects/${p.id}`}>{p.name}</Link>{isNewRequest(p) && <span className="tag">New request</span>}{p.summary && <p className="clamp">{p.summary}</p>}</th>
     <td><Stage value={p.stage} /></td><td><Health value={p.health} /></td>
     {!grouped && <td>{p.department}</td>}<td>{p.owner}</td><td className="nowrap">{fmtDate(p.target_date)}</td>
     <td className="num">{orDash(p.build_hours)}</td><td className="num">{orDash(upkeep(p))}</td>
@@ -54,7 +54,7 @@ function Board({ projects, canEdit, onMove }) {
             <h2>{label} <span>{cards.length}</span></h2>
             {cards.map((p) => (
               <article key={p.id} draggable={canEdit} onDragStart={(e) => e.dataTransfer.setData('text/plain', String(p.id))}>
-                <Link to={`/projects/${p.id}`} draggable={false}>{p.name}</Link>
+                <Link to={`/projects/${p.id}`} draggable={false}>{p.name}</Link>{isNewRequest(p) && <span className="tag">New request</span>}
                 <p>{[p.department, p.owner].filter(Boolean).join(', ')}</p>
                 <Health value={p.health} />
                 {canEdit && (
@@ -103,6 +103,7 @@ export function Projects({ projects, departments, canEdit, reload }) {
         <h1>Projects</h1>
         <div className="push actions">
           {projects.length > 0 && <button onClick={download}>Export CSV</button>}
+          {!canEdit && <button className="primary" onClick={() => navigate('/request')}>Request a project</button>}
           {canEdit && <button onClick={() => setOpen('import')}>Import from Excel</button>}
           {canEdit && <button className="primary" onClick={() => setOpen('new')}>New project</button>}
         </div>

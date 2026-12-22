@@ -43,6 +43,9 @@ export function workload(projects) {
   return { ...total, committed: total.build + total.upkeep };
 }
 
+/** Sent in through the request form, and nobody has reviewed it yet. */
+export const isNewRequest = (p) => p.requested_by != null && !p.reviewed_at;
+
 /** Projects grouped by department: A to Z, with projects that have no department last. */
 export function byDepartment(projects) {
   return [...Map.groupBy(projects, (p) => p.department_id)]
