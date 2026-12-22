@@ -7,7 +7,7 @@ import { AcceptInvite, Login } from './Login.jsx';
 import { Overview } from './Overview.jsx';
 import { Project } from './Project.jsx';
 import { Projects } from './Projects.jsx';
-import { RequestForm } from './RequestForm.jsx';
+import { PublicRequest, RequestForm } from './RequestForm.jsx';
 import { Settings } from './Settings.jsx';
 import { ErrorNote } from './ui.jsx';
 
@@ -95,6 +95,7 @@ export function App() {
   return (
     <Routes>
       <Route path="/invite/:token" element={<AcceptInvite brand={<Brand />} onDone={load} />} />
+      {!user && <Route path="/request" element={<PublicRequest brand={<Brand />} />} />}
       <Route path="*" element={user ? <Workspace user={user} onSignOut={signOut} /> : <Login brand={<Brand />} onDone={load} />} />
     </Routes>
   );

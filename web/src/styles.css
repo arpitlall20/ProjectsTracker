@@ -160,6 +160,9 @@ summary { cursor: pointer; font-weight: 600; }
 
 /* Requests */
 .request { max-width: 44rem; }
+.gate.request { max-width: 46rem; margin-top: 5vh; }
+.gate.request h1 { margin-bottom: .75rem; }
+.trap { position: absolute; left: -999rem; }
 .request section { margin-top: 2.75rem; }
 .notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; padding: 1rem; margin-bottom: 1.5rem; background: var(--tint-sand); border-radius: 4px; }
 .notice p { flex: 1 1 20rem; }
@@ -169,7 +172,7 @@ summary { cursor: pointer; font-weight: 600; }
 /* Settings */
 .settings section { margin-top: 2.5rem; max-width: 60rem; }
 .settings td select { min-width: 7rem; }
-.link-box { display: flex; gap: .75rem; align-items: flex-start; background: var(--tint-sand); padding: 1rem; border-radius: 4px; margin-bottom: 1rem; }
+.link-box { margin-top: 1rem; display: flex; gap: .75rem; align-items: flex-start; background: var(--tint-sand); padding: 1rem; border-radius: 4px; margin-bottom: 1rem; }
 .link-box .field { flex: 1; }
 .link-box button { margin-top: 1.75rem; }
 
@@ -210,7 +213,7 @@ dialog > .field { margin-bottom: 1rem; }
 }
 @page { margin: 15mm; }
 @media print {
-  .topbar, button, .skip { display: none !important; }
+  .topbar, button, .skip, .link-box { display: none !important; }
   .print-only { display: block; margin-top: 2rem; }
   main { padding: 0; max-width: none; }
   body { font-size: 10pt; }

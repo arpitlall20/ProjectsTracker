@@ -121,7 +121,7 @@ export function Project({ projects, issues, departments, user, canEdit, isAdmin,
   };
   const p = data.project;
   const facts = [
-    ['Department', p.department], ['Owner', p.owner], ...(p.requester ? [['Requested by', p.requester]] : []), ['Priority', PRIORITY[p.priority]],
+    ['Department', p.department], ['Owner', p.owner], ...(p.requester ? [['Requested by', p.requester_email ? <>{p.requester}<br /><a href={`mailto:${p.requester_email}`}>{p.requester_email}</a></> : p.requester]] : []), ['Priority', PRIORITY[p.priority]],
     ['Start date', fmtDate(p.start_date)], ['Target date', fmtDate(p.target_date)],
     ['Build and install', hours(p.build_hours)],
     ['Maintenance', p.maintenance_hours == null ? 'Not estimated' : `${hours(p.maintenance_hours)} a ${p.maintenance_period}${p.maintenance_period === 'month' ? ` (${hours(upkeep(p))} a year)` : ''}`],

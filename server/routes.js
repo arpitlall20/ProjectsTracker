@@ -13,7 +13,7 @@ const idOf = (req) => {
 };
 
 const PROJECT_SELECT = `
-  SELECT p.*, d.name AS department, rq.name AS requester, u.created_at AS last_update_at
+  SELECT p.*, d.name AS department, COALESCE(rq.name, p.requester_name) AS requester, u.created_at AS last_update_at
   FROM projects p
   LEFT JOIN departments d ON d.id = p.department_id
   LEFT JOIN users rq ON rq.id = p.requested_by
@@ -34,6 +34,12 @@ const log = (db, projectId, userId, action, detail = {}) =>
   db.query('INSERT INTO activity (project_id, user_id, action, detail) VALUES ($1, $2, $3, $4)', [
     projectId, userId, action, detail,
   ]);
+
+/** Viewers see who sent a request, but not how to reach them. */
+const forRole = (role) => ({ requester_email, ...p }) => (role === 'viewer' ? p : { ...p, requester_email });
+
+// Public requests accepted in 24 hours, from everyone together.
+const PUBLIC_DAILY_LIMIT = 50;
 
 export function apiRoutes(pool) {
   const r = Router();
@@ -113,17 +119,17 @@ export function apiRoutes(pool) {
   });
 
   // ---- Everything the overview and project list need ----
-  r.get('/workspace', viewer, async (_req, res) => {
+  r.get('/workspace', viewer, async (req, res) => {
     const [projects, departments, settings, milestones, updates, issues] = await Promise.all([
       pool.query(`${PROJECT_SELECT} ORDER BY lower(p.name)`),
       pool.query('SELECT id, name FROM departments ORDER BY lower(name)'),
-      pool.query('SELECT capacity_hours FROM settings'),
+      pool.query('SELECT capacity_hours, public_requests FROM settings'),
       pool.query('SELECT id, project_id, title, due_date FROM milestones WHERE done_at IS NULL AND due_date IS NOT NULL ORDER BY due_date'),
       pool.query(`${UPDATE_SELECT} ORDER BY up.created_at DESC LIMIT 6`),
       pool.query(`${ISSUE_SELECT} ORDER BY i.created_at DESC, i.id DESC`),
     ]);
     res.json({
-      projects: projects.rows,
+      projects: projects.rows.map(forRole(req.user.role)),
       departments: departments.rows,
       settings: settings.rows[0],
       milestones: milestones.rows,
@@ -140,13 +146,13 @@ export function apiRoutes(pool) {
       pool.query('SELECT * FROM milestones WHERE project_id = $1 ORDER BY due_date NULLS LAST, id', [id]),
       pool.query(`${UPDATE_SELECT} WHERE up.project_id = $1 ORDER BY up.created_at DESC`, [id]),
       pool.query(
-        `SELECT a.id, a.action, a.detail, a.created_at, u.name AS author FROM activity a
-         JOIN users u ON u.id = a.user_id WHERE a.project_id = $1 ORDER BY a.created_at DESC, a.id DESC LIMIT 50`,
+        `SELECT a.id, a.action, a.detail, a.created_at, COALESCE(u.name, p.requester_name) AS author FROM activity a
+         JOIN projects p ON p.id = a.project_id LEFT JOIN users u ON u.id = a.user_id WHERE a.project_id = $1 ORDER BY a.created_at DESC, a.id DESC LIMIT 50`,
         [id],
       ),
     ]);
     if (!project.rows[0]) throw fail(404, 'This project no longer exists.');
-    res.json({ project: project.rows[0], milestones: milestones.rows, updates: updates.rows, activity: activity.rows });
+    res.json({ project: forRole(req.user.role)(project.rows[0]), milestones: milestones.rows, updates: updates.rows, activity: activity.rows });
   });
 
   // Column names below come from the strict schema, never from raw input.
@@ -174,7 +180,42 @@ export function apiRoutes(pool) {
     res.status(201).json({ id });
   });
 
-  const REVIEW = 'UPDATE projects SET reviewed_at = now() WHERE id = $1 AND requested_by IS NOT NULL AND reviewed_at IS NULL';
+  // ---- Requests from people without an account. Replies must not reveal anything in the tracker. ----
+  const isOpen = async () => (await pool.query('SELECT public_requests FROM settings')).rows[0].public_requests;
+
+  // Generous, because a whole office can share one address.
+  const publicLimit = rateLimit({
+    windowMs: 60 * 60_000,
+    limit: 20,
+    skipFailedRequests: true,
+    message: { error: 'Too many requests from your network. Try again in an hour.' },
+  });
+
+  r.get('/requests/public', async (_req, res) => res.json({ open: await isOpen() }));
+
+  r.post('/requests/public', publicLimit, async (req, res) => {
+    const { leave_empty: _, department, ...body } = s.publicRequest.parse(req.body);
+    if (!(await isOpen())) throw fail(403, 'This form is closed at the moment.');
+    await tx(pool, async (db) => {
+      // One at a time, so the daily limit and the free name below still hold when the row is added.
+      await db.query('SELECT pg_advisory_xact_lock(727275)');
+      const { rows } = await db.query(
+        `SELECT count(*)::int AS n FROM projects WHERE requester_email IS NOT NULL AND created_at > now() - interval '1 day'`,
+      );
+      if (rows[0].n >= PUBLIC_DAILY_LIMIT) throw fail(429, 'This form has had too many requests today. Try again tomorrow.');
+
+      const known = (await db.query('SELECT id FROM departments WHERE lower(name) = lower($1)', [department])).rows[0];
+      if (!known) body.summary += `\n\nDepartment: ${department}`;
+      // Saying that a name is taken would reveal what is in the tracker, so number it instead.
+      const taken = new Set((await db.query('SELECT lower(name) AS name FROM projects')).rows.map((p) => p.name));
+      let { name } = body;
+      for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${body.name} (${n})`;
+      await insertProject(db, null, { ...body, name, department_id: known?.id ?? null, stage: 'idea' }, 'requested');
+    });
+    res.status(201).json({ ok: true });
+  });
+
+  const REVIEW = 'UPDATE projects SET reviewed_at = now() WHERE id = $1 AND (requested_by IS NOT NULL OR requester_email IS NOT NULL) AND reviewed_at IS NULL';
 
   r.post('/projects/:id/review', editor, async (req, res) => {
     const id = idOf(req);
@@ -353,7 +394,11 @@ export function apiRoutes(pool) {
 
   // ---- Settings ----
   r.patch('/settings', admin, async (req, res) => {
-    await pool.query('UPDATE settings SET capacity_hours = $1', [s.settings.parse(req.body).capacity_hours]);
+    const { capacity_hours = null, public_requests = null } = s.settings.parse(req.body);
+    await pool.query(
+      'UPDATE settings SET capacity_hours = COALESCE($1, capacity_hours), public_requests = COALESCE($2, public_requests)',
+      [capacity_hours, public_requests],
+    );
     res.json({ ok: true });
   });
 
