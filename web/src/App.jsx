@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { api } from './api.js';
 import { APP_NAME, ORG_NAME } from './brand.js';
+import { Issues } from './Issues.jsx';
 import { AcceptInvite, Login } from './Login.jsx';
 import { Overview } from './Overview.jsx';
 import { Project } from './Project.jsx';
@@ -38,6 +39,7 @@ function Workspace({ user, onSignOut }) {
         <nav aria-label="Main">
           <NavLink to="/" end>Overview</NavLink>
           <NavLink to="/projects">Projects</NavLink>
+          <NavLink to="/issues">Issues</NavLink>
           <NavLink to="/settings">Settings</NavLink>
         </nav>
         <div className="who"><span>{user.name}</span><button className="on-dark" onClick={onSignOut}>Sign out</button></div>
@@ -51,6 +53,7 @@ function Workspace({ user, onSignOut }) {
             <Route path="/" element={<Overview {...props} />} />
             <Route path="/projects" element={<Projects {...props} />} />
             <Route path="/projects/:id" element={<Project {...props} />} />
+            <Route path="/issues" element={<Issues {...props} />} />
             <Route path="/settings" element={<Settings {...props} />} />
             <Route path="*" element={<><h1>Page not found</h1><p><Link to="/">Go to the overview</Link></p></>} />
           </Routes>
