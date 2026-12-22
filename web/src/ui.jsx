@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { HEALTH, STAGES } from './lib.js';
 
 const HEALTH_SHAPE = {
+  not_started: <circle cx="6" cy="6" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.5" />,
   on_track: <circle cx="6" cy="6" r="5" />,
   at_risk: <path d="M6 .8 11.6 11H.4z" />,
   off_track: <path d="M3.6.5h4.8l3.1 3.1v4.8l-3.1 3.1H3.6L.5 8.4V3.6z" />,

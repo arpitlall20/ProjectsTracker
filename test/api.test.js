@@ -117,6 +117,30 @@ test('the API end to end', options, async (t) => {
     assert.equal((await admin('GET', `/projects/${projectId}`)).data.project.health, 'at_risk');
   });
 
+  await t.test('ideas are not started until they move to current, and risks are kept', async () => {
+    const { id } = (await admin('POST', '/projects', { name: 'Maybe' })).data;
+    const path = `/projects/${id}`;
+    const health = async () => (await admin('GET', path)).data.project.health;
+    assert.equal(await health(), 'not_started');
+    await admin('PATCH', path, { stage: 'planned' });
+    assert.equal(await health(), 'not_started');
+    await admin('PATCH', path, { stage: 'current' });
+    assert.equal(await health(), 'on_track');
+    await admin('PATCH', path, { stage: 'idea' });
+    assert.equal(await health(), 'not_started');
+    await admin('PATCH', path, { stage: 'current', health: 'not_started' });
+    assert.equal(await health(), 'not_started');
+    await admin('POST', `${path}/updates`, { body: 'Blocked', health: 'at_risk' });
+    await admin('PATCH', path, { stage: 'idea' });
+    assert.equal(await health(), 'at_risk');
+
+    await admin('POST', '/import', { rows: [{ name: 'Imported idea' }, { name: 'Imported live', stage: 'live' }] });
+    const { projects } = (await admin('GET', '/workspace')).data;
+    const imported = (name) => projects.find((p) => p.name === name).health;
+    assert.equal(imported('Imported idea'), 'not_started');
+    assert.equal(imported('Imported live'), 'on_track');
+  });
+
   await t.test('removing access ends the session, and the last admin is protected', async () => {
     assert.equal((await admin('PATCH', `/users/${viewerId}`, { active: false })).status, 200);
     assert.equal((await viewer('GET', '/workspace')).status, 401);

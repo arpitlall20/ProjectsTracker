@@ -1,7 +1,7 @@
 export const STAGES = {
   idea: 'Idea', planned: 'Planned', current: 'Current', live: 'Live', on_hold: 'On hold', retired: 'Retired',
 };
-export const HEALTH = { on_track: 'On track', at_risk: 'At risk', off_track: 'Off track' };
+export const HEALTH = { not_started: 'Not started', on_track: 'On track', at_risk: 'At risk', off_track: 'Off track' };
 export const PRIORITY = { high: 'High', medium: 'Medium', low: 'Low' };
 export const ROLES = { admin: 'Admin', editor: 'Editor', viewer: 'Viewer' };
 
@@ -51,7 +51,7 @@ export function byDepartment(projects) {
 export function attention(p, milestones, today = day(), staleBefore = day(-30)) {
   if (!['planned', 'current', 'live'].includes(p.stage)) return [];
   const reasons = [];
-  if (p.health !== 'on_track') reasons.push(HEALTH[p.health]);
+  if (p.health === 'at_risk' || p.health === 'off_track') reasons.push(HEALTH[p.health]);
   if (p.stage !== 'live' && p.target_date && p.target_date < today) reasons.push(`Target date passed on ${fmtDate(p.target_date)}`);
   const late = milestones.filter((m) => m.project_id === p.id && m.due_date < today).length;
   if (late) reasons.push(plural(late, 'overdue milestone'));

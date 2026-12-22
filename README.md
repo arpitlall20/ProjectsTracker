@@ -52,8 +52,15 @@ Colours and font are in `web/src/theme.css`, the names in `web/src/brand.js`, an
 - *Planned* projects are shown separately. *Idea*, *On hold* and *Retired* are not counted.
 - A blank estimate means "not estimated" and is flagged. It is not treated as a real 0.
 
+## Health
+
+- *Not started*, *On track*, *At risk* or *Off track*. Ideas begin as *Not started*.
+- Moving a *Not started* project to *Current* or *Live* makes it *On track*. Moving an *On track* project back to *Idea* makes it *Not started*. *At risk* and *Off track* are never changed for you.
+- Only *At risk* and *Off track* are flagged under Needs attention.
+
 ## Code layout
 
 - `server/`: Express API (`routes.js`), sign-in (`auth.js`), validation (`schemas.js`)
 - `migrations/`: SQL files, applied in name order on start. Add a new file to change the database; do not edit an old one.
+- `shared/`: rules used by both the API and the app
 - `web/src/`: React app

@@ -43,6 +43,10 @@ test('attention lists each reason and ignores paused projects', () => {
   assert.deepEqual(attention({ ...late, stage: 'on_hold' }, milestones, '2026-06-01', '2026-05-02'), []);
 });
 
+test('a project that has not started is not flagged for its health', () => {
+  assert.deepEqual(attention(project({ stage: 'planned', health: 'not_started' }), []), []);
+});
+
 test('departments are listed A to Z with unassigned projects last', () => {
   const groups = byDepartment([
     project({ id: 1, department_id: null }),

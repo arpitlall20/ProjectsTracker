@@ -5,7 +5,7 @@ const required = (label, max) => text(max).min(1, `${label} is required.`);
 const hours = z.number().min(0, 'Hours cannot be negative.').max(1_000_000).nullable();
 const date = z.iso.date('Use a valid date.').nullable();
 
-export const health = z.enum(['on_track', 'at_risk', 'off_track']);
+export const health = z.enum(['not_started', 'on_track', 'at_risk', 'off_track']);
 export const stage = z.enum(['idea', 'planned', 'current', 'live', 'on_hold', 'retired']);
 export const password = z.string().min(12, 'Use at least 12 characters.').max(200);
 export const email = z.string().trim().toLowerCase().pipe(z.email('Enter a valid email address.'));
