@@ -95,6 +95,9 @@ tbody tr:last-child > * { border-bottom: 1px solid var(--line); }
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .projects tbody tr:hover { background: var(--surface-quiet); }
 .projects tbody th { min-width: 15rem; }
+.projects .group th, .projects .group:hover { background: var(--tint-sand); }
+.projects .group th { padding-left: .75rem; }
+.group span { margin-left: .5rem; font-weight: 400; }
 .bar-cell { width: 35%; min-width: 6rem; padding-right: 0; vertical-align: middle; }
 .bar { display: flex; gap: 2px; height: 1rem; }
 .bar span:last-child { border-radius: 0 4px 4px 0; }
@@ -116,8 +119,10 @@ tbody tr:last-child > * { border-bottom: 1px solid var(--line); }
 .filters select { width: auto; }
 .filters input { width: 16rem; }
 .toggle { display: flex; }
-.toggle button { border-radius: 4px 0 0 4px; }
-.toggle button + button { border-radius: 0 4px 4px 0; border-left: 0; }
+.toggle button { border-radius: 0; }
+.toggle button:first-child { border-radius: 4px 0 0 4px; }
+.toggle button:last-child { border-radius: 0 4px 4px 0; }
+.toggle button + button { border-left: 0; }
 .toggle button[aria-pressed='true'] { background: var(--brand-black); border-color: var(--brand-black); color: #fff; }
 .board { display: grid; grid-template-columns: repeat(6, minmax(11.5rem, 1fr)); gap: .75rem; overflow-x: auto; align-items: stretch; padding-bottom: 1rem; }
 .board section { background: var(--surface-quiet); border-top: 3px solid var(--brand-black); padding: .75rem; min-height: 20rem; }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseRows } from '../web/src/importSheet.js';
-import { attention, toCsv, workload } from '../web/src/lib.js';
+import { attention, byDepartment, toCsv, workload } from '../web/src/lib.js';
 
 const project = (over) => ({
   id: 1, name: 'A', summary: '', stage: 'current', health: 'on_track', priority: 'medium', department: null, owner: '',
@@ -41,6 +41,18 @@ test('attention lists each reason and ignores paused projects', () => {
   const milestones = [{ project_id: 1, due_date: '2026-05-02' }];
   assert.equal(attention(late, milestones, '2026-06-01', '2026-05-02').length, 5);
   assert.deepEqual(attention({ ...late, stage: 'on_hold' }, milestones, '2026-06-01', '2026-05-02'), []);
+});
+
+test('departments are listed A to Z with unassigned projects last', () => {
+  const groups = byDepartment([
+    project({ id: 1, department_id: null }),
+    project({ id: 2, department_id: 5, department: 'Property' }),
+    project({ id: 3, department_id: 9, department: 'Finance' }),
+    project({ id: 4, department_id: 5, department: 'Property' }),
+  ]);
+  assert.deepEqual(groups.map((g) => [g.id, g.name, g.projects.map((p) => p.id)]), [
+    [9, 'Finance', [3]], [5, 'Property', [2, 4]], [null, 'No department', [1]],
+  ]);
 });
 
 test('CSV neutralises formulas and quotes separators', () => {
