@@ -6,6 +6,10 @@ const COLUMNS = {
   owner: /^(owner|lead)$/,
   build_hours: /^build/,
   maintenance_hours: /^(maintenance|upkeep)/,
+  benefits: /^benefits?$/,
+  revenue: /^revenue/,
+  savings: /^(cost )?savings?/,
+  complexity: /^complexity$/,
 };
 
 const STAGE_WORDS = [
@@ -16,6 +20,11 @@ const STAGE_WORDS = [
 const clean = (v) => (v == null ? '' : String(v)).replace(/\s+/g, ' ').trim();
 const toHours = (v) => {
   const n = typeof v === 'number' ? v : parseFloat(clean(v).replace(/,/g, ''));
+  return Number.isFinite(n) && n >= 0 ? n : null;
+};
+
+const toDollars = (v) => {
+  const n = typeof v === 'number' ? v : Number(clean(v).replace(/[$,\s]/g, '') || NaN);
   return Number.isFinite(n) && n >= 0 ? n : null;
 };
 
@@ -46,6 +55,10 @@ export function parseRows(rows) {
           owner: clean(get(r, 'owner')),
           build_hours: toHours(get(r, 'build_hours')),
           maintenance_hours: toHours(get(r, 'maintenance_hours')),
+          benefits: String(get(r, 'benefits') ?? '').trim(),
+          revenue: toDollars(get(r, 'revenue')),
+          savings: toDollars(get(r, 'savings')),
+          complexity: clean(get(r, 'complexity')).toLowerCase().match(/^(low|high)$/)?.[0] ?? 'medium',
         };
       });
   }

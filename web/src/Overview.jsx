@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { attention, byDepartment, day, fmt, fmtDate, isNewRequest, percent, plural, workload } from './lib.js';
+import { RANK_GROUPS, attention, byDepartment, day, dollars, fmt, fmtDate, isNewRequest, isQuickWin, percent, plural, rankProjects, workload } from './lib.js';
 import { CopyLink, Health, Stage } from './ui.jsx';
 
 function Capacity({ projects, capacity }) {
@@ -86,6 +86,29 @@ function Requests({ projects, open }) {
   );
 }
 
+function TopPriorities({ projects }) {
+  const top = rankProjects(projects).slice(0, 5);
+  return (
+    <section>
+      <h2>Top priorities</h2>
+      {!top.length ? <p className="empty">Ideas, planned and current projects will be ranked here.</p> : (
+        <>
+          <ul className="rows">
+            {top.map(({ p, rank, group, value }) => (
+              <li key={p.id}>
+                <div>{rank}. <Link to={`/projects/${p.id}`}>{p.name}</Link>{isQuickWin(p) && <span className="tag">Quick win</span>}
+                  <p>{group === 'other' ? RANK_GROUPS.other : `${RANK_GROUPS[group]}: ${dollars(value)} a year`}</p></div>
+                <Stage value={p.stage} />
+              </li>
+            ))}
+          </ul>
+          <p><Link to="/projects?view=priority">See the full ranking</Link></p>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function Overview({ projects, milestones, updates, issues, settings, canEdit }) {
   if (!projects.length) {
     return (
@@ -126,11 +149,13 @@ export function Overview({ projects, milestones, updates, issues, settings, canE
         <div><dt>Live</dt><dd>{count('live')}</dd></div>
         <div><dt>Planned</dt><dd>{count('planned')}</dd></div>
         <div><dt>Ideas</dt><dd>{count('idea')}</dd></div>
+        <div><dt>Quick wins to do</dt><dd><Link to="/projects?view=priority&quick=1">{projects.filter(isQuickWin).length}</Link></dd></div>
         <div><dt>Open issues</dt><dd><Link to="/issues">{openIssues}</Link></dd></div>
         <div><dt>Estimated hours saved a year</dt><dd>{saved ? fmt(saved) : 'None entered'}</dd></div>
       </dl>
 
       <div className="columns">
+        <TopPriorities projects={projects} />
         {canEdit && <Requests projects={projects} open={settings.public_requests} />}
         <section>
           <h2>Needs attention</h2>

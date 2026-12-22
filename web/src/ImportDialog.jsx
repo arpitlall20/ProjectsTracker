@@ -38,7 +38,7 @@ export function ImportDialog({ existing, onClose, onDone }) {
   }
   return (
     <Dialog title="Import from Excel" onClose={onClose}>
-      <Field label="Spreadsheet (.xlsx)" hint="Uses the first sheet. It needs a Projects column, and can have What it does, Timing, Dept, Owner, Build & install and Maintenance.">
+      <Field label="Spreadsheet (.xlsx)" hint="Uses the first sheet. It needs a Projects column, and can have What it does, Timing, Dept, Owner, Build & install, Maintenance, Benefits, Revenue, Cost savings and Complexity.">
         {(p) => <input {...p} type="file" accept=".xlsx" onChange={pick} />}
       </Field>
       <ErrorNote>{error}</ErrorNote>

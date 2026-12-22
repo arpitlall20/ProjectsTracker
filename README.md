@@ -3,7 +3,7 @@
 One place to see what is being built, who it is for, how it is going, and how much time it takes to build and look after.
 
 - **Overview:** hours committed against one full-time year, what needs attention, what is due soon, hours by department. Prints to a clean PDF.
-- **Projects:** searchable list, grouped by department or as a drag-and-drop board, Excel import, CSV export.
+- **Projects:** searchable list, ranked by priority, grouped by department or as a drag-and-drop board, Excel import, CSV export.
 - **Request form:** anyone can suggest a project at `/request`, with or without an account. It arrives as an *Idea*, listed under *Requests to review* on the Overview.
 - **Issues:** a log of what is getting in the way, across all projects, by type. Mark each one resolved when it is fixed.
 - **Project page:** details, status updates, comments, issues, milestones and a full change history.
@@ -59,6 +59,16 @@ Colours and font are in `web/src/theme.css`, the names in `web/src/brand.js`, an
 - *Not started*, *On track*, *At risk* or *Off track*. Ideas begin as *Not started*.
 - Moving a *Not started* project to *Current* or *Live* makes it *On track*. Moving an *On track* project back to *Idea* makes it *Not started*. *At risk* and *Off track* are never changed for you.
 - Only *At risk* and *Off track* are flagged under Needs attention.
+
+## Priority ranking
+
+- *Idea*, *Planned* and *Current* projects are ranked. Finished and paused ones are not.
+- Projects that bring in money come first, then projects that save money, then projects with no dollar value.
+- In the first two groups, the order is dollars a year for each build hour. Hours count for 0.75 when complexity is low and 1.5 when it is high. A project that does both is ranked on the two amounts together.
+- Projects with no dollar value go by the *High*, *Medium* or *Low* priority set by hand, then by time saved for each build hour. Time saved is not turned into dollars.
+- A project without build hours goes after the estimated ones in its group, or in its priority level when it has no dollar value.
+- A **quick win** is ranked work with under 8 build hours. An editor can override this on the project.
+- The rules are in `web/src/lib.js` (`rankProjects`, `QUICK_WIN_HOURS`).
 
 ## Requests
 

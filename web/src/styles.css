@@ -119,10 +119,13 @@ tbody tr:last-child > * { border-bottom: 1px solid var(--line); }
 .filters { display: flex; flex-wrap: wrap; gap: .6rem; margin-bottom: 1.25rem; }
 .filters select { width: auto; }
 .filters input { width: 16rem; }
+.rank { font-weight: 700; }
+.rank-note { max-width: 80ch; margin-bottom: 1rem; }
 .toggle { display: flex; }
 .toggle button { border-radius: 0; }
 .toggle button:first-child { border-radius: 4px 0 0 4px; }
 .toggle button:last-child { border-radius: 0 4px 4px 0; }
+.toggle button:only-child { border-radius: 4px; }
 .toggle button + button { border-left: 0; }
 .toggle button[aria-pressed='true'] { background: var(--brand-black); border-color: var(--brand-black); color: #fff; }
 .board { display: grid; grid-template-columns: repeat(6, minmax(11.5rem, 1fr)); gap: .75rem; overflow-x: auto; align-items: stretch; padding-bottom: 1rem; }
@@ -204,6 +207,7 @@ dialog > .field { margin-bottom: 1rem; }
   .topbar nav { order: 3; width: 100%; border-top: 1px solid #3a3436; }
   .topbar nav a { flex: 1; justify-content: center; min-height: 3rem; }
   .page-head .push { margin-left: 0; }
+  .toggle { flex-wrap: wrap; }
   .filters input { width: 100%; }
   .grid-form { grid-template-columns: 1fr; }
   .bar-cell, .dept thead th:last-child { display: none; }

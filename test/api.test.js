@@ -87,6 +87,21 @@ test('the API end to end', options, async (t) => {
     assert.deepEqual(data.activity[0].detail.changes.map((c) => c.field).sort(), ['owner', 'target_date']);
   });
 
+  await t.test('benefits, dollar values and quick wins are saved and validated', async () => {
+    const path = `/projects/${projectId}`;
+    const value = { benefits: 'Less paper', revenue: 20000, savings: 1500.5, complexity: 'high', quick_win: 'yes' };
+    const read = async () => {
+      const { project } = (await admin('GET', path)).data;
+      return Object.fromEntries(Object.keys(value).map((k) => [k, project[k]]));
+    };
+    assert.deepEqual(await read(), { benefits: '', revenue: null, savings: null, complexity: 'medium', quick_win: 'auto' });
+    assert.equal((await admin('PATCH', path, value)).status, 200);
+    assert.deepEqual(await read(), value);
+    for (const bad of [{ revenue: -1 }, { savings: '5' }, { complexity: 'huge' }, { quick_win: true }]) {
+      assert.equal((await admin('PATCH', path, bad)).status, 400);
+    }
+  });
+
   await t.test('milestones', async () => {
     const path = `/projects/${projectId}`;
     await admin('POST', `${path}/milestones`, { title: 'Pilot', due_date: null });
