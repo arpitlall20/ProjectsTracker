@@ -53,6 +53,14 @@ export const importBody = z.object({
 export const milestone = z.object({ title: required('Milestone', 200), due_date: date });
 export const milestonePatch = z.object({ title: required('Milestone', 200), due_date: date, done: z.boolean() }).partial();
 export const update = z.object({ body: required('Update', 4000), health: health.nullable().default(null) });
+export const issuePatch = z.object({
+  title: required('Issue', 200),
+  type: z.enum(['access', 'communication', 'technical', 'data', 'other'], 'Choose a type.'),
+  details: text(4000),
+  project_id: z.number().int().nullable(),
+  resolved: z.boolean(),
+}).partial().strict();
+export const issueCreate = issuePatch.omit({ resolved: true }).required({ title: true, type: true });
 export const department = z.object({ name: required('Department', 120) });
 export const settings = z.object({ capacity_hours: z.number().positive('Enter a number above 0.').max(1_000_000) });
 export const login = z.object({ email, password: z.string().max(200) });

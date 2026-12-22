@@ -3,6 +3,9 @@ export const STAGES = {
 };
 export const HEALTH = { not_started: 'Not started', on_track: 'On track', at_risk: 'At risk', off_track: 'Off track' };
 export const PRIORITY = { high: 'High', medium: 'Medium', low: 'Low' };
+export const ISSUE_TYPES = {
+  access: 'Access', communication: 'Communication', technical: 'Technical', data: 'Data', other: 'Other',
+};
 export const ROLES = { admin: 'Admin', editor: 'Editor', viewer: 'Viewer' };
 
 const number = new Intl.NumberFormat('en-AU', { maximumFractionDigits: 1 });

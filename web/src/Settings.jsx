@@ -47,7 +47,7 @@ function People({ me }) {
   return (
     <section>
       <h2>People</h2>
-      <p className="quiet-text">Viewers can see everything and comment. Editors can also change projects. Admins can also manage people and settings.</p>
+      <p className="quiet-text">Viewers can see everything, comment and add issues. Editors can also change projects and any issue. Admins can also manage people and settings.</p>
       <form className="inline-form" onSubmit={invite}>
         <Field label="Name">{(p) => <input {...p} name="name" required maxLength={120} />}</Field>
         <Field label="Email">{(p) => <input {...p} name="email" type="email" required />}</Field>

@@ -24,6 +24,11 @@ const UPDATE_SELECT = `
   SELECT up.id, up.project_id, up.user_id, up.body, up.health, up.created_at, us.name AS author, p.name AS project
   FROM updates up JOIN users us ON us.id = up.user_id JOIN projects p ON p.id = up.project_id`;
 
+const ISSUE_SELECT = `
+  SELECT i.*, p.name AS project, us.name AS author, r.name AS resolver
+  FROM issues i JOIN users us ON us.id = i.user_id
+  LEFT JOIN projects p ON p.id = i.project_id LEFT JOIN users r ON r.id = i.resolved_by`;
+
 const log = (db, projectId, userId, action, detail = {}) =>
   db.query('INSERT INTO activity (project_id, user_id, action, detail) VALUES ($1, $2, $3, $4)', [
     projectId, userId, action, detail,
@@ -108,12 +113,13 @@ export function apiRoutes(pool) {
 
   // ---- Everything the overview and project list need ----
   r.get('/workspace', viewer, async (_req, res) => {
-    const [projects, departments, settings, milestones, updates] = await Promise.all([
+    const [projects, departments, settings, milestones, updates, issues] = await Promise.all([
       pool.query(`${PROJECT_SELECT} ORDER BY lower(p.name)`),
       pool.query('SELECT id, name FROM departments ORDER BY lower(name)'),
       pool.query('SELECT capacity_hours FROM settings'),
       pool.query('SELECT id, project_id, title, due_date FROM milestones WHERE done_at IS NULL AND due_date IS NOT NULL ORDER BY due_date'),
       pool.query(`${UPDATE_SELECT} ORDER BY up.created_at DESC LIMIT 6`),
+      pool.query(`${ISSUE_SELECT} ORDER BY i.created_at DESC, i.id DESC`),
     ]);
     res.json({
       projects: projects.rows,
@@ -121,6 +127,7 @@ export function apiRoutes(pool) {
       settings: settings.rows[0],
       milestones: milestones.rows,
       updates: updates.rows,
+      issues: issues.rows,
     });
   });
 
@@ -274,6 +281,52 @@ export function apiRoutes(pool) {
       idOf(req), req.user.id, req.user.role === 'admin',
     ]);
     if (!rowCount) throw fail(403, 'You can only delete your own updates.');
+    res.json({ ok: true });
+  });
+
+  // ---- Issues. Anyone can add one; only its author and editors can change it. ----
+  r.post('/issues', viewer, async (req, res) => {
+    const { title, type, details = '', project_id = null } = s.issueCreate.parse(req.body);
+    await tx(pool, async (db) => {
+      await db.query('INSERT INTO issues (project_id, user_id, type, title, details) VALUES ($1, $2, $3, $4, $5)', [
+        project_id, req.user.id, type, title, details,
+      ]);
+      if (project_id) await log(db, project_id, req.user.id, 'issue_added', { title });
+    });
+    res.status(201).json({ ok: true });
+  });
+
+  r.patch('/issues/:id', viewer, async (req, res) => {
+    const id = idOf(req);
+    const { resolved, ...body } = s.issuePatch.parse(req.body);
+    await tx(pool, async (db) => {
+      const issue = (await db.query('SELECT * FROM issues WHERE id = $1 FOR UPDATE', [id])).rows[0];
+      if (!issue) throw fail(404, 'This issue no longer exists.');
+      if (req.user.role === 'viewer' && issue.user_id !== req.user.id) throw fail(403, 'You can only change issues you added.');
+      const next = { ...issue, ...body };
+      const wasResolved = Boolean(issue.resolved_at);
+      const toggled = resolved !== undefined && resolved !== wasResolved;
+      if (toggled) Object.assign(next, resolved ? { resolved_at: new Date(), resolved_by: req.user.id } : { resolved_at: null, resolved_by: null });
+      await db.query(
+        'UPDATE issues SET title = $2, type = $3, details = $4, project_id = $5, resolved_at = $6, resolved_by = $7 WHERE id = $1',
+        [id, next.title, next.type, next.details, next.project_id, next.resolved_at, next.resolved_by],
+      );
+      if (toggled && next.project_id) {
+        await log(db, next.project_id, req.user.id, resolved ? 'issue_resolved' : 'issue_reopened', { title: next.title });
+      }
+    });
+    res.json({ ok: true });
+  });
+
+  r.delete('/issues/:id', viewer, async (req, res) => {
+    const id = idOf(req);
+    await tx(pool, async (db) => {
+      const { rows } = await db.query('DELETE FROM issues WHERE id = $1 AND (user_id = $2 OR $3) RETURNING project_id, title', [
+        id, req.user.id, req.user.role === 'admin',
+      ]);
+      if (!rows[0]) throw fail(403, 'You can only delete issues you added.');
+      if (rows[0].project_id) await log(db, rows[0].project_id, req.user.id, 'issue_removed', { title: rows[0].title });
+    });
     res.json({ ok: true });
   });
 

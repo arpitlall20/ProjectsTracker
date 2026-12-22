@@ -112,6 +112,41 @@ test('the API end to end', options, async (t) => {
     assert.equal((await viewer('GET', '/users')).status, 403);
   });
 
+  await t.test('issues are logged by anyone and changed by their author or an editor', async () => {
+    const list = async () => (await admin('GET', '/workspace')).data.issues;
+    const add = (who, body) => who('POST', '/issues', body);
+    assert.equal((await add(anon, { title: 'x', type: 'access' })).status, 401);
+    assert.equal((await add(viewer, { title: 'x', type: 'nonsense' })).status, 400);
+    assert.equal((await add(viewer, { title: ' ', type: 'access' })).status, 400);
+    assert.equal((await add(viewer, { title: 'x', type: 'access', project_id: 999999 })).status, 409);
+    assert.equal((await add(viewer, { title: 'No login', type: 'access', project_id: projectId })).status, 201);
+    assert.equal((await add(admin, { title: 'Late replies', type: 'communication' })).status, 201);
+
+    const [general, access] = await list();
+    assert.deepEqual([general.project, general.author], [null, 'Ada']);
+    assert.deepEqual([access.project, access.author, access.resolved_at], ['Bot', 'Vi', null]);
+
+    assert.equal((await viewer('PATCH', `/issues/${general.id}`, { resolved: true })).status, 403);
+    assert.equal((await viewer('DELETE', `/issues/${general.id}`)).status, 403);
+    assert.equal((await viewer('PATCH', `/issues/${access.id}`, { details: 'Since Monday' })).status, 200);
+    assert.equal((await admin('PATCH', `/issues/${access.id}`, { resolved: true })).status, 200);
+    let now = (await list()).find((x) => x.id === access.id);
+    assert.deepEqual([now.details, now.resolver], ['Since Monday', 'Ada']);
+    assert.ok(now.resolved_at);
+
+    // Editing a resolved issue keeps who resolved it and when.
+    await viewer('PATCH', `/issues/${access.id}`, { title: 'No login for Sam' });
+    assert.equal((await list()).find((x) => x.id === access.id).resolved_at, now.resolved_at);
+    await viewer('PATCH', `/issues/${access.id}`, { resolved: false });
+    now = (await list()).find((x) => x.id === access.id);
+    assert.deepEqual([now.resolved_at, now.resolver], [null, null]);
+
+    const { activity } = (await admin('GET', `/projects/${projectId}`)).data;
+    assert.deepEqual(activity.slice(0, 3).map((a) => a.action), ['issue_reopened', 'issue_resolved', 'issue_added']);
+    assert.equal((await viewer('DELETE', `/issues/${access.id}`)).status, 200);
+    assert.equal((await admin('PATCH', `/issues/${access.id}`, { resolved: true })).status, 404);
+  });
+
   await t.test('a status update sets project health', async () => {
     await admin('POST', `/projects/${projectId}/updates`, { body: 'Waiting on access', health: 'at_risk' });
     assert.equal((await admin('GET', `/projects/${projectId}`)).data.project.health, 'at_risk');

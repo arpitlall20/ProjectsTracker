@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from './api.js';
+import { ProjectIssues } from './Issues.jsx';
 import { HEALTH, PRIORITY, STAGES, day, fmtDate, hours, upkeep } from './lib.js';
 import { ProjectForm } from './ProjectForm.jsx';
 import { ErrorNote, Field, Health, Options, Stage, useAction } from './ui.jsx';
@@ -10,14 +11,16 @@ const FIELD_NAMES = {
   owner: 'owner', start_date: 'start date', target_date: 'target date', build_hours: 'build hours',
   maintenance_hours: 'maintenance hours', maintenance_period: 'maintenance period', hours_saved: 'time saved', link: 'link',
 };
-const MILESTONE_ACTIONS = {
+const ITEM_ACTIONS = {
   milestone_added: 'added the milestone', milestone_done: 'completed the milestone',
   milestone_reopened: 'reopened the milestone', milestone_removed: 'removed the milestone',
+  issue_added: 'added the issue', issue_resolved: 'resolved the issue',
+  issue_reopened: 'reopened the issue', issue_removed: 'removed the issue',
 };
 function describe({ action, detail }) {
   if (action === 'created') return 'created this project';
   if (action === 'imported') return 'imported this project';
-  if (action !== 'changed') return `${MILESTONE_ACTIONS[action]} "${detail.title}"`;
+  if (action !== 'changed') return `${ITEM_ACTIONS[action]} "${detail.title}"`;
   const show = (field, v) => {
     if (v == null || v === '') return 'blank';
     if (field.endsWith('_date')) return fmtDate(v);
@@ -94,7 +97,7 @@ function Updates({ project, items, user, canEdit, act }) {
   );
 }
 
-export function Project({ departments, user, canEdit, isAdmin, reload }) {
+export function Project({ projects, issues, departments, user, canEdit, isAdmin, reload }) {
   const { id } = useParams();
   const navigate = useNavigate();
   const [data, setData] = useState(null);
@@ -111,7 +114,7 @@ export function Project({ departments, user, canEdit, isAdmin, reload }) {
 
   const act = (path, method, body) => run(async () => { await api(path, { method, body }); await load(); });
   const remove = async () => {
-    if (!window.confirm(`Delete "${data.project.name}" with its updates and milestones? This cannot be undone. To keep the history, set its stage to Retired instead.`)) return;
+    if (!window.confirm(`Delete "${data.project.name}" with its updates, milestones and issues? This cannot be undone. To keep the history, set its stage to Retired instead.`)) return;
     if (await run(() => api(`/projects/${id}`, { method: 'DELETE' }))) navigate('/projects');
   };
   const p = data.project;
@@ -134,6 +137,7 @@ export function Project({ departments, user, canEdit, isAdmin, reload }) {
         <div>
           <p className="prose lede">{p.summary || 'No description yet.'}</p>
           <Updates project={p} items={data.updates} user={user} canEdit={canEdit} act={act} />
+          <ProjectIssues projectId={p.id} issues={issues} projects={projects} user={user} canEdit={canEdit} onChange={() => Promise.all([load(), reload()])} />
           <Milestones projectId={p.id} items={data.milestones} canEdit={canEdit} act={act} />
         </div>
         <aside>

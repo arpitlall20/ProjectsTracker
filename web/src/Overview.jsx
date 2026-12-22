@@ -64,7 +64,7 @@ function Departments({ projects }) {
   );
 }
 
-export function Overview({ projects, milestones, updates, settings, canEdit }) {
+export function Overview({ projects, milestones, updates, issues, settings, canEdit }) {
   if (!projects.length) {
     return (
       <>
@@ -86,6 +86,7 @@ export function Overview({ projects, milestones, updates, settings, canEdit }) {
     ...projects.filter((p) => p.target_date && running(p)).map((p) => ({ key: `p${p.id}`, date: p.target_date, what: 'Target date', p })),
   ].filter((x) => x.date >= from && x.date <= to).sort((a, b) => a.date.localeCompare(b.date));
   const saved = projects.filter((p) => p.stage === 'live' || p.stage === 'current').reduce((n, p) => n + (p.hours_saved ?? 0), 0);
+  const openIssues = issues.filter((x) => !x.resolved_at).length;
   const count = (stage) => projects.filter((p) => p.stage === stage).length;
 
   return (
@@ -103,6 +104,7 @@ export function Overview({ projects, milestones, updates, settings, canEdit }) {
         <div><dt>Live</dt><dd>{count('live')}</dd></div>
         <div><dt>Planned</dt><dd>{count('planned')}</dd></div>
         <div><dt>Ideas</dt><dd>{count('idea')}</dd></div>
+        <div><dt>Open issues</dt><dd><Link to="/issues">{openIssues}</Link></dd></div>
         <div><dt>Estimated hours saved a year</dt><dd>{saved ? fmt(saved) : 'None entered'}</dd></div>
       </dl>
 
