@@ -147,6 +147,42 @@ test('the API end to end', options, async (t) => {
     assert.equal((await admin('PATCH', `/issues/${access.id}`, { resolved: true })).status, 404);
   });
 
+  await t.test('anyone signed in can request a project, and editors review it', async () => {
+    const ask = (who, body) => who('POST', '/requests', { name: 'Room bookings', summary: 'Too many emails', ...body });
+    assert.equal((await ask(anon)).status, 401);
+    assert.equal((await ask(viewer, { summary: ' ' })).status, 400);
+    assert.equal((await ask(viewer, { stage: 'current' })).status, 400);
+    assert.equal((await ask(viewer, { name: 'BOT' })).status, 409);
+    assert.equal((await viewer('POST', '/projects', { name: 'x' })).status, 403);
+    const first = (await ask(viewer, { hours_saved: 40 })).data.id;
+    const second = (await ask(viewer, { name: 'Roster' })).data.id;
+
+    const get = async (id) => (await admin('GET', `/projects/${id}`)).data;
+    const { project, activity } = await get(first);
+    assert.deepEqual(
+      [project.stage, project.health, project.requester, project.hours_saved, project.reviewed_at],
+      ['idea', 'not_started', 'Vi', 40, null],
+    );
+    assert.equal(activity[0].action, 'requested');
+
+    assert.equal((await viewer('POST', `/projects/${first}/review`)).status, 403);
+    assert.equal((await admin('POST', `/projects/${first}/review`)).status, 200);
+    const { reviewed_at } = (await get(first)).project;
+    assert.ok(reviewed_at);
+    await admin('POST', `/projects/${first}/review`);
+    assert.equal((await get(first)).project.reviewed_at, reviewed_at);
+
+    // Editing leaves a request waiting; choosing a stage reviews it.
+    await admin('PATCH', `/projects/${second}`, { priority: 'high' });
+    assert.equal((await get(second)).project.reviewed_at, null);
+    await admin('PATCH', `/projects/${second}`, { stage: 'planned' });
+    assert.ok((await get(second)).project.reviewed_at);
+
+    // A project that nobody requested has nothing to review.
+    await admin('POST', `/projects/${projectId}/review`);
+    assert.equal((await get(projectId)).project.reviewed_at, null);
+  });
+
   await t.test('a status update sets project health', async () => {
     await admin('POST', `/projects/${projectId}/updates`, { body: 'Waiting on access', health: 'at_risk' });
     assert.equal((await admin('GET', `/projects/${projectId}`)).data.project.health, 'at_risk');

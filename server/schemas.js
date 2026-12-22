@@ -32,6 +32,12 @@ const projectFields = z.object({
 export const projectPatch = projectFields.partial().strict();
 export const projectCreate = projectPatch.required({ name: true });
 
+export const projectRequest = projectFields
+  .pick({ department_id: true, hours_saved: true })
+  .partial()
+  .extend({ name: required('Name', 160), summary: required('Description', 4000) })
+  .strict();
+
 export const importBody = z.object({
   rows: z
     .array(

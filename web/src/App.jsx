@@ -7,6 +7,7 @@ import { AcceptInvite, Login } from './Login.jsx';
 import { Overview } from './Overview.jsx';
 import { Project } from './Project.jsx';
 import { Projects } from './Projects.jsx';
+import { RequestForm } from './RequestForm.jsx';
 import { Settings } from './Settings.jsx';
 import { ErrorNote } from './ui.jsx';
 
@@ -53,6 +54,7 @@ function Workspace({ user, onSignOut }) {
             <Route path="/" element={<Overview {...props} />} />
             <Route path="/projects" element={<Projects {...props} />} />
             <Route path="/projects/:id" element={<Project {...props} />} />
+            <Route path="/request" element={<RequestForm {...props} />} />
             <Route path="/issues" element={<Issues {...props} />} />
             <Route path="/settings" element={<Settings {...props} />} />
             <Route path="*" element={<><h1>Page not found</h1><p><Link to="/">Go to the overview</Link></p></>} />

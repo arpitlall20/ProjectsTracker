@@ -13,9 +13,10 @@ const idOf = (req) => {
 };
 
 const PROJECT_SELECT = `
-  SELECT p.*, d.name AS department, u.created_at AS last_update_at
+  SELECT p.*, d.name AS department, rq.name AS requester, u.created_at AS last_update_at
   FROM projects p
   LEFT JOIN departments d ON d.id = p.department_id
+  LEFT JOIN users rq ON rq.id = p.requested_by
   LEFT JOIN LATERAL (
     SELECT created_at FROM updates WHERE project_id = p.id AND health IS NOT NULL ORDER BY created_at DESC LIMIT 1
   ) u ON true`;
@@ -166,6 +167,24 @@ export function apiRoutes(pool) {
     res.status(201).json({ id });
   });
 
+  // Anyone can request a project. It always starts as an idea, and only editors can take it further.
+  r.post('/requests', viewer, async (req, res) => {
+    const body = { ...s.projectRequest.parse(req.body), stage: 'idea', requested_by: req.user.id };
+    const id = await tx(pool, (db) => insertProject(db, req.user.id, body, 'requested'));
+    res.status(201).json({ id });
+  });
+
+  const REVIEW = 'UPDATE projects SET reviewed_at = now() WHERE id = $1 AND requested_by IS NOT NULL AND reviewed_at IS NULL';
+
+  r.post('/projects/:id/review', editor, async (req, res) => {
+    const id = idOf(req);
+    await tx(pool, async (db) => {
+      const { rowCount } = await db.query(REVIEW, [id]);
+      if (rowCount) await log(db, id, req.user.id, 'reviewed');
+    });
+    res.json({ ok: true });
+  });
+
   r.patch('/projects/:id', editor, async (req, res) => {
     const id = idOf(req);
     const body = s.projectPatch.parse(req.body);
@@ -180,6 +199,8 @@ export function apiRoutes(pool) {
         `UPDATE projects SET ${changed.map((k, i) => `${k} = $${i + 2}`).join(', ')}, updated_at = now() WHERE id = $1`,
         [id, ...changed.map((k) => body[k])],
       );
+      // Choosing a stage for a request is a review of it.
+      if (changed.includes('stage')) await db.query(REVIEW, [id]);
       const names = new Map((await db.query('SELECT id, name FROM departments')).rows.map((d) => [d.id, d.name]));
       const show = (k, v) => (k === 'department_id' ? names.get(v) ?? null : v);
       await log(db, id, req.user.id, 'changed', {
