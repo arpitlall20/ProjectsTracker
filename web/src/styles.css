@@ -105,6 +105,7 @@ tbody tr:last-child > * { border-bottom: 1px solid var(--line); }
 /* State labels: shape and words carry the meaning, colour only supports it */
 .health { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; font-weight: 600; }
 .health svg { fill: currentColor; flex: none; }
+.not_started { color: var(--ink-quiet); }
 .on_track { color: var(--good); }
 .at_risk { color: var(--warn); }
 .off_track { color: var(--bad); }

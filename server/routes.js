@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
+import { healthForStage } from '../shared/health.js';
 import * as auth from './auth.js';
 import { tx } from './db.js';
 import * as s from './schemas.js';
@@ -141,7 +142,8 @@ export function apiRoutes(pool) {
   });
 
   // Column names below come from the strict schema, never from raw input.
-  const insertProject = async (db, userId, body, action) => {
+  const insertProject = async (db, userId, input, action) => {
+    const body = { ...input, health: input.health ?? healthForStage(input.stage ?? 'idea') };
     const cols = Object.keys(body);
     const { rows } = await db.query(
       `INSERT INTO projects (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING id`,
@@ -163,6 +165,8 @@ export function apiRoutes(pool) {
     await tx(pool, async (db) => {
       const before = (await db.query('SELECT * FROM projects WHERE id = $1 FOR UPDATE', [id])).rows[0];
       if (!before) throw fail(404, 'This project no longer exists.');
+      // Moving stage can change what health makes sense, unless the editor chose one.
+      if (body.stage && body.stage !== before.stage) body.health ??= healthForStage(body.stage, before.health);
       const changed = Object.keys(body).filter((k) => body[k] !== before[k]);
       if (!changed.length) return;
       await db.query(

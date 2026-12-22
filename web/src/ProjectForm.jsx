@@ -1,10 +1,11 @@
 import { useState } from 'react';
+import { healthForStage } from '../../shared/health.js';
 import { api } from './api.js';
 import { HEALTH, PRIORITY, STAGES } from './lib.js';
 import { Dialog, ErrorNote, Field, Options, useAction } from './ui.jsx';
 
 const BLANK = {
-  name: '', summary: '', stage: 'idea', health: 'on_track', priority: 'medium', department_id: null, owner: '',
+  name: '', summary: '', stage: 'idea', health: 'not_started', priority: 'medium', department_id: null, owner: '',
   start_date: null, target_date: null, build_hours: null, maintenance_hours: null, maintenance_period: 'year',
   hours_saved: null, link: '',
 };
@@ -17,6 +18,7 @@ export function ProjectForm({ project, departments, onClose, onSaved }) {
   const [newDepartment, setNewDepartment] = useState('');
   const { busy, error, run } = useAction();
   const bind = (key) => ({ value: form[key], onChange: (e) => setForm({ ...form, [key]: e.target.value }) });
+  const changeStage = (e) => setForm({ ...form, stage: e.target.value, health: healthForStage(e.target.value, form.health) });
   const numberProps = { type: 'number', min: 0, step: 'any', inputMode: 'decimal' };
 
   const submit = (e) => {
@@ -29,7 +31,8 @@ export function ProjectForm({ project, departments, onClose, onSaved }) {
       const body = {};
       for (const [k, v] of Object.entries(values)) {
         // Only send what changed, so two people editing different fields do not undo each other.
-        if (project && v === start[k]) continue;
+        // Health goes with a stage change, so what the form shows is what gets saved.
+        if (project && v === start[k] && !(k === 'health' && form.stage !== start.stage)) continue;
         body[k] = v === '' && NULLABLE.includes(k) ? null : NUMBERS.includes(k) || k === 'department_id' ? Number(v) : v;
       }
       const saved = await api(project ? `/projects/${project.id}` : '/projects', { method: project ? 'PATCH' : 'POST', body });
@@ -42,7 +45,7 @@ export function ProjectForm({ project, departments, onClose, onSaved }) {
       <form onSubmit={submit} className="grid-form">
         <Field label="Project name" className="wide">{(p) => <input {...p} {...bind('name')} required maxLength={160} autoFocus />}</Field>
         <Field label="What does it do?" className="wide">{(p) => <textarea {...p} {...bind('summary')} rows={3} maxLength={4000} />}</Field>
-        <Field label="Stage">{(p) => <select {...p} {...bind('stage')}><Options of={STAGES} /></select>}</Field>
+        <Field label="Stage">{(p) => <select {...p} value={form.stage} onChange={changeStage}><Options of={STAGES} /></select>}</Field>
         <Field label="Health">{(p) => <select {...p} {...bind('health')}><Options of={HEALTH} /></select>}</Field>
         <Field label="Department">
           {(p) => (
